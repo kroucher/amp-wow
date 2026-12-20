@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { Bridge, friendlyError, parseFrame, activityLabel, pendingRequest, runSummary, proposedPlan, commandList } from '../src/bridge.js';
+import { Bridge, parseFrame, pendingRequest, commandList } from '../src/bridge.js';
+import { normalizeThread, transcriptFrom } from '../src/amp.js';
 import { holdOpen } from './hold-open.mjs';
 import { SlotBank, FileInUse, LONG_SILENT_WAV } from '../src/slots.js';
 import { luaValue } from '../src/luaser.js';
@@ -23,6 +24,7 @@ function hasLua() {
     return false;
   }
 }
+
 const needsLua = { skip: process.platform === 'win32' && !hasLua() && 'lua5.1 is not installed' };
 
 function tempAddons(slots = 8) {
@@ -39,15 +41,23 @@ function fakeBridge(slots = 8, config = {}) {
   currentKeys = b.stripKeys;
   b.persist = { processKey: '1:1', sigCounter: 1, raised: [], handled: {}, slotGuess: 1, gen: 0 };
   const calls = [];
-  b.t3.sendMessage = async (...a) => calls.push(['send', ...a]);
-  b.t3.launchThread = async (...a) => (calls.push(['new', ...a]), { threadId: 'new-thread' });
-  b.t3.settle = async (...a) => calls.push(['settle', ...a]);
-  b.t3.respondAnswers = async (...a) => calls.push(['answer', ...a]);
-  b.t3.threadProjection = async () => ({ messages: [], turnItems: [], runtimeRequests: [], runs: [] });
-  b.t3.threads.set('t1', { id: 't1', title: 'Fix | the build', projectId: 'p1', status: 'running', activityRunStatus: 'running', updatedAt: new Date().toISOString() });
-  b.t3.projects.set('p1', { id: 'p1', title: 'demo' });
+  b.amp.sendMessage = async (...a) => calls.push(['send', ...a]);
+  b.amp.launchThread = async (...a) => (calls.push(['new', ...a]), { threadId: 'new-thread' });
+  b.amp.settle = async (...a) => calls.push(['settle', ...a]);
+  b.amp.respondAnswers = async (...a) => calls.push(['answer', ...a]);
+  b.amp.threadProjection = async () => transcriptFrom([]);
+  b.raws = new Map();
+  put(b, { id: 't1', title: 'Fix | the build', agentState: { state: 'working' } });
   b.voice.speak = () => true;
   return { b, dir, calls };
+}
+
+// Threads as Amp's /user/threads lists them, in project p1 ("demo"), idle and touched
+// just now unless they say otherwise. Threads put earlier stay listed.
+function put(b, ...raws) {
+  const now = new Date().toISOString();
+  for (const r of raws) b.raws.set(r.id, { projectID: 'p1', repositories: [{ url: 'https://github.com/acme/demo' }], agentState: { state: 'idle' }, createdAt: now, updatedAt: now, ...r });
+  b.amp.apply([...b.raws.values()].flatMap((r) => normalizeThread(r)));
 }
 
 function loadSlot(dir, i) {
@@ -125,46 +135,10 @@ test('parseFrame reads the hashes of the parts the addon holds: projects, transc
   assert.equal(older.hello.hashes.fam, '', 'an addon without the family reports none');
 });
 
-test('a notification or task result Amp queued for the agent is left out of the transcript', () => {
-  const { b } = fakeBridge();
-  b.client = { session: 'sess', ui: 'ui1', ackedSeq: -1, flags: 'o', view: 't1', hashes: {} };
-  const at = '2026-11-01T00:00:00Z';
-  b.views.set('t1', {
-    projection: {
-      messages: [
-        { role: 'user', text: 'fix the build', createdBy: 'user', creationSource: 'web', createdAt: at },
-        { role: 'assistant', text: 'delegated', createdAt: at },
-        // A finished task's result, queued for the agent behind the run still going on.
-        { id: 'm3', role: 'user', text: 'Delegated task node:delegated-task:x (Fix the build) [completed]:\ndone', createdBy: 'agent', creationSource: 'server', delegatedCompletion: { taskId: 'node:delegated-task:x' }, createdAt: at },
-        { id: 'm4', role: 'user', text: 'and then the tests', createdBy: 'user', creationSource: 'web', createdAt: at },
-        // A watched pull request changing, queued the same way.
-        { id: 'm5', role: 'user', text: 'PR #7 checks passed', createdBy: 'agent', creationSource: 'server', notification: { kind: 'pull_request' }, createdAt: at },
-        // Amp shows a message it sent to resume a run ("Sent by Amp"), so the game does too.
-        { id: 'm6', role: 'user', text: 'Continue where you left off.', createdBy: 'agent', creationSource: 'server', createdAt: at },
-      ],
-      turnItems: [],
-      runtimeRequests: [],
-      // Both wait behind the run going on, but only one is a follow-up the player sent.
-      runs: [
-        { id: 'r3', status: 'queued', userMessageId: 'm3' },
-        { id: 'r4', status: 'queued', userMessageId: 'm4' },
-        { id: 'r5', status: 'queued', userMessageId: 'm5' },
-      ],
-    },
-    fetchedAt: Date.now(),
-  });
-  const { msgs, queued } = b.buildSnapshot().view;
-  assert.deepEqual(msgs.map((m) => [m.r, m.t]), [['u', 'fix the build'], ['a', 'delegated'], ['u', 'and then the tests'], ['u', 'Continue where you left off.']]);
-  assert.equal(queued, 1);
-});
-
 test('a publish leaves out what the addon already holds, but slots 1-3 stay complete', needsLua, () => {
   const { b, dir } = fakeBridge();
   b.client = { session: 'sess', ui: 'ui1', ackedSeq: -1, flags: 'o', view: 't1', hashes: {} };
-  b.views.set('t1', {
-    projection: { messages: [{ role: 'assistant', text: 'a long reply', createdAt: '2026-11-01T00:00:00Z' }], turnItems: [], runtimeRequests: [], runs: [] },
-    fetchedAt: Date.now(),
-  });
+  b.views.set('t1', { transcript: transcriptFrom([agentMsg(0, [{ type: 'text', text: 'a long reply' }])]), fetchedAt: Date.now() });
   const first = b.buildSnapshot();
   assert.ok(first.view && first.view.msgs.length === 1, 'the transcript is in the snapshot');
   // Its next hello says it applied exactly this transcript and project list.
@@ -190,14 +164,14 @@ test('a publish leaves out what the addon already holds, but slots 1-3 stay comp
 test('a part that changes and changes back is sent again, not assumed', needsLua, () => {
   const { b, dir } = fakeBridge();
   b.client = { session: 'sess', ui: 'ui1', ackedSeq: -1, flags: 'o', view: 't1', hashes: {} };
-  const projection = { messages: [{ role: 'assistant', text: 'one', createdAt: '2026-11-01T00:00:00Z' }], turnItems: [], runtimeRequests: [], runs: [] };
-  b.views.set('t1', { projection, fetchedAt: Date.now() });
+  const tr = transcriptFrom([agentMsg(0, [{ type: 'text', text: 'one' }])]);
+  b.views.set('t1', { transcript: tr, fetchedAt: Date.now() });
   const first = b.buildSnapshot();
   b.client.hashes = { list: first.x.l, projects: first.x.p, view: first.x.v };
   assert.ok(b.publishNow('test'));
   assert.equal(slotValue(dir, 4, 't.view and #t.view.msgs or "none"'), 'none', 'unchanged: left out');
   // A reply arrives: the transcript the addon holds is now this one.
-  projection.messages.push({ role: 'assistant', text: 'two', createdAt: '2026-11-01T00:00:01Z' });
+  tr.messages.push({ role: 'assistant', text: 'two', createdAt: '2026-11-01T00:00:01Z' });
   assert.ok(b.publishNow('test'));
   assert.equal(slotValue(dir, 4, 't.view and #t.view.msgs or "none"'), '2', 'changed: sent');
   // The strip stays on screen and the capture loop decodes it again; that hello was
@@ -207,7 +181,7 @@ test('a part that changes and changes back is sent again, not assumed', needsLua
   assert.equal(b.client.hashes.view, null, 'an old hello does not re-arm a cleared hash');
   // It goes back to exactly what the addon last reported. The addon holds the
   // two-message one, so this must be sent rather than assumed.
-  projection.messages.pop();
+  tr.messages.pop();
   assert.ok(b.publishNow('test'));
   assert.equal(slotValue(dir, 4, 't.view and #t.view.msgs or "none"'), '1', 'back to an older hash: still sent');
   // A hello that has applied our latest publish is trusted again.
@@ -248,102 +222,6 @@ test('commands run once, in order, and results are published', async () => {
   const lua = fs.readFileSync(path.join(dir, 'AmpCode_S001', 'Inbox.lua'), 'latin1');
   assert.match(lua, /results=\{\{id=1,ok=true,msg="Sent"\},\{id=2,ok=true,open="new-thread"\}/);
   assert.match(lua, /ack=\{ui="ui1",seq=2\}/);
-  b.stop();
-});
-
-test('a picked model rides along with new, and model switches a thread', async () => {
-  const { b, calls } = fakeBridge();
-  b.t3.setModel = async (...a) => calls.push(['model', ...a]);
-  b.onFrame(frame(1, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', 't1', '0.1.0'], ['C', 1, 'new', 'p1', 'go', 'codex', 'gpt-x'], ['C', 2, 'new', 'p1', 'auto'], ['C', 3, 'model', 't1', 'codex', 'gpt-y'], ['C', 4, 'new', 'p1', 'hard', '', '', 'high'], ['C', 5, 'model', 't1', 'codex', 'gpt-y', 'low'], ['C', 6, 'new', 'p1', 'branch it', 'codex', 'gpt-x', 'high', '1'], ['C', 7, 'new', 'p1', 'plain']]));
-  await new Promise((r) => setTimeout(r, 20));
-  const news = calls.filter((c) => c[0] === 'new');
-  assert.deepEqual(news.find((c) => c[2] === 'go')[4], { model: { instanceId: 'codex', model: 'gpt-x' } });
-  assert.deepEqual(news.find((c) => c[2] === 'auto')[4], {}, 'no pick: Amp picks as before');
-  assert.deepEqual(news.find((c) => c[2] === 'hard')[4], { effort: 'high' }, 'only a level picked: on the default model');
-  assert.deepEqual(news.find((c) => c[2] === 'branch it')[4], { model: { instanceId: 'codex', model: 'gpt-x' }, effort: 'high', worktree: true }, 'the worktree flag rides along');
-  assert.deepEqual(news.find((c) => c[2] === 'plain')[4], {}, 'without the flag, no worktree');
-  const models = calls.filter((c) => c[0] === 'model');
-  assert.deepEqual(models[0], ['model', 't1', 'codex', 'gpt-y', undefined]);
-  assert.deepEqual(models[1], ['model', 't1', 'codex', 'gpt-y', 'low']);
-  b.stop();
-});
-
-test('the model list is only sent while the addon reports a different one', () => {
-  const { b } = fakeBridge();
-  const levels = (...ids) => ({ capabilities: { optionDescriptors: [{ id: 'effort', type: 'select', options: ids.map((id, n) => ({ id, label: id.toUpperCase(), isDefault: n === 1 })) }] } });
-  b.t3.local.client.config = {
-    providers: [
-      { instanceId: 'codex', displayName: 'Codex', enabled: true, models: [{ slug: 'a', name: 'A | B', ...levels('low', 'high') }, { slug: 'b', name: 'B', ...levels('low', 'high') }, { slug: 'n', name: 'N' }] },
-      { instanceId: 'claude', displayName: 'Claude  Harness', enabled: true, models: [{ slug: 'o', name: 'O', ...levels('low', 'max') }] },
-    ],
-  };
-  b.onFrame(frame(1, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', '', '0.1.0', '8']]));
-  const first = b.buildSnapshot().models;
-  assert.equal(first.g[0].e, '');
-  assert.deepEqual(first.g[0].p, [
-    { i: 'codex', n: 'Codex', m: [{ s: 'a', l: 'A || B', r: 1 }, { s: 'b', l: 'B', r: 1 }, { s: 'n', l: 'N', r: undefined }] },
-    { i: 'claude', n: 'Claude Harness', m: [{ s: 'o', l: 'O', r: 2 }] },
-  ], 'grouped by provider; models with the same levels share a set');
-  assert.deepEqual(first.g[0].x, [
-    { k: 'effort', d: 'high', o: [{ i: 'low', l: 'LOW' }, { i: 'high', l: 'HIGH' }] },
-    { k: 'effort', d: 'max', o: [{ i: 'low', l: 'LOW' }, { i: 'max', l: 'MAX' }] },
-  ]);
-  b.onFrame(frame(2, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', '', '0.1.0', '8', first.h]]));
-  assert.equal(b.buildSnapshot().models, undefined, 'the addon has this list');
-  b.t3.local.client.config.providers[0].models.push({ slug: 'c', name: 'C' });
-  assert.ok(b.buildSnapshot().models, 'a changed list goes out again');
-  for (const p of b.t3.local.client.config.providers) p.enabled = false;
-  assert.deepEqual(b.buildSnapshot().models.g, [], 'switching off the last provider clears the list');
-  b.stop();
-});
-
-test('the message box suggests the slash commands, then the skills the player can run, each once', () => {
-  const list = commandList({
-    slashCommands: [
-      { name: 'compact', description: 'Summarize the conversation' },
-      { name: 'review', description: 'Review | the diff' },
-      { name: 'not a name', description: 'spaces' },
-      { name: 'usage-limits', description: 'Opens a panel in Amp' },
-    ],
-    skills: [
-      { name: 'review', description: 'Also a slash command' },
-      { name: 'deploy', shortDescription: 'Ship it', description: 'A much longer description of shipping it' },
-      { name: 'off', description: 'Switched off', enabled: false },
-      { name: 'auto', description: 'Only the agent runs it', userInvocable: false },
-      { name: 'wordy', description: `First line\n\n  second   line ${'x'.repeat(100)}` },
-      { name: 'quiet' },
-    ],
-  });
-  // A skill that is also a slash command is offered as both: only `$review` runs it mid-message.
-  assert.deepEqual(list.map((c) => c.t), ['/compact', '/review', '$review', '$deploy', '$wordy', '$quiet']);
-  assert.equal(list[1].d, 'Review || the diff', 'escaped for the game');
-  assert.equal(list[3].d, 'Ship it', 'the short description when there is one');
-  assert.equal(list[4].d.includes('\n'), false);
-  assert.ok(list[4].d.startsWith('First line second line x'));
-  assert.equal(Array.from(list[4].d).length, 60, 'descriptions are kept short');
-  assert.ok(list[4].d.endsWith('…'));
-  const many = commandList({ slashCommands: Array.from({ length: 500 }, (_, i) => ({ name: `c${i}` })) });
-  assert.equal(many.length, 200, 'the list is capped');
-  assert.equal(list[5].d, undefined, 'no description, no field');
-  assert.deepEqual(commandList(undefined), []);
-});
-
-test('each provider in the model list carries its own commands and skills', () => {
-  const { b } = fakeBridge();
-  b.t3.local.client.config = {
-    providers: [
-      { instanceId: 'codex', displayName: 'Codex', enabled: true, models: [{ slug: 'a', name: 'A' }], slashCommands: [{ name: 'status', description: 'Show status' }], skills: [{ name: 'lint', description: 'Lint' }] },
-      { instanceId: 'claude', displayName: 'Claude', enabled: true, models: [{ slug: 'o', name: 'O' }] },
-    ],
-  };
-  b.onFrame(frame(1, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', '', '0.1.0', '8']]));
-  const first = b.buildSnapshot().models;
-  const [codex, claude] = first.g[0].p;
-  assert.deepEqual(codex.c, [{ t: '/status', d: 'Show status' }, { t: '$lint', d: 'Lint' }]);
-  assert.equal('c' in claude, false, 'a provider with none sends none');
-  b.onFrame(frame(2, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', '', '0.1.0', '8', first.h]]));
-  b.t3.local.client.config.providers[0].skills.push({ name: 'fmt' });
-  assert.ok(b.buildSnapshot().models, 'a new skill sends the list again');
   b.stop();
 });
 
@@ -641,7 +519,7 @@ test('a command run just before the bridge stops is not run again by the next br
   b.stop();
   const next = new Bridge({ addonsDir: dir, config: { slots: 8 }, log: () => {}, stateDir: b.stateDir });
   next.proc = b.proc;
-  next.t3.sendMessage = async (...a) => calls.push(['sent again', ...a]);
+  next.amp.sendMessage = async (...a) => calls.push(['sent again', ...a]);
   next.onFrame(strip);
   await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(calls.map((c) => c[0]), ['send']);
@@ -722,23 +600,6 @@ test('state.json held open by another program: the save waits and the bridge kee
   b.stop();
 });
 
-test('activity labels and pending questions', () => {
-  const proj = {
-    runs: [{ id: 'r1' }],
-    turnItems: [
-      { runId: 'r1', type: 'command_execution', status: 'completed', input: 'ls' },
-      { runId: 'r1', type: 'subagent', status: 'running' },
-      { runId: 'r1', type: 'user_input_request', status: 'pending', requestId: 'q', questions: [{ id: 'a', header: 'H', question: 'Pick | one', options: [{ label: 'X', description: 'x' }] }] },
-    ],
-    runtimeRequests: [{ id: 'q', kind: 'user_input', status: 'pending' }],
-  };
-  assert.equal(activityLabel(proj), 'Working with a subagent');
-  const p = pendingRequest(proj);
-  assert.equal(p.kind, 'question');
-  assert.equal(p.questions[0].q, 'Pick || one');
-  assert.equal(p.questions[0].opts[0].v, 'X');
-});
-
 test('lua serializer escapes strings and keeps utf-8', needsLua, () => {
   const s = luaValue({ a: 'x"y\\z\n\u0001', b: ['é', 1.5, true], 'not ident': 1, end: 2 });
   const file = path.join(os.tmpdir(), `ampwow-ser-${process.pid}.lua`);
@@ -762,37 +623,10 @@ test('markdown formatting', () => {
   assert.equal(markdownToSpeech('**Done**: see [docs](http://x)'), 'Done : see docs');
 });
 
-test('run summary, plan text and approval details', () => {
-  const proj = {
-    runs: [{ id: 'r1', startedAt: '2026-11-08T00:00:00Z', completedAt: '2026-11-08T00:04:12Z' }],
-    turnItems: [
-      { runId: 'r1', type: 'command_execution' },
-      { runId: 'r1', type: 'command_execution' },
-      { runId: 'r1', type: 'file_change', fileName: '/x/a.lua' },
-      { runId: 'r1', type: 'file_change', fileName: '/x/a.lua' },
-      { runId: 'r1', type: 'file_change', fileName: '/x/b.lua' },
-      { runId: 'r1', type: 'subagent' },
-      { runId: 'r1', type: 'proposed_plan', markdown: '# Plan\n- step one' },
-      { runId: 'r1', nodeId: 'n1', type: 'file_change', fileName: '/x/c.lua', additions: 12, deletions: 3 },
-    ],
-    runtimeRequests: [{ id: 'q', kind: 'file-change', status: 'pending', nodeId: 'n1' }],
-  };
-  assert.equal(runSummary(proj), 'Last run: 2 commands · edited 3 files (a.lua, b.lua, c.lua) · 1 subagent · 4m 12s');
-  assert.equal(proposedPlan(proj), '# Plan\n- step one');
-  const p = pendingRequest(proj);
-  assert.deepEqual(p.files, [{ f: 'c.lua', a: 12, d: 3 }]);
-  assert.equal(p.always, undefined);
-  proj.runtimeRequests[0].kind = 'command';
-  proj.turnItems.push({ runId: 'r1', nodeId: 'n1', type: 'command_execution', input: 'rm -rf build' });
-  assert.equal(pendingRequest(proj).detail, 'rm -rf build');
-  assert.equal(pendingRequest(proj).always, true);
-});
-
 test('screenshots ride along with the next message', async () => {
   const { b, calls } = fakeBridge();
   b.capture.screenshot = async () => ({ data: Buffer.from('jpeg'), name: 's.jpg', mime: 'image/jpeg' });
-  b.t3.uploadImage = async (key, data, name, mime) => ({ type: 'image', id: 'att-1', name, mimeType: mime, sizeBytes: data.length });
-  b.t3.sendMessage = async (...a) => calls.push(['send', ...a]);
+  b.amp.uploadImage = async (data, name) => ({ url: 'https://amp.example/attachments/att-1', filename: name });
   b.onFrame(frame(1, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', 't1', '0.1.0'], ['C', 1, 'shot', 't1']]));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(b.shots.get('t1').length, 1);
@@ -800,7 +634,7 @@ test('screenshots ride along with the next message', async () => {
   await new Promise((r) => setTimeout(r, 20));
   const send = calls.find((c) => c[0] === 'send');
   assert.equal(send[2], 'look at this');
-  assert.equal(send[4][0].id, 'att-1');
+  assert.equal(send[4][0].url, 'https://amp.example/attachments/att-1');
   assert.equal(b.shots.has('t1'), false);
   b.stop();
 });
@@ -1033,22 +867,6 @@ test('a locked file backs the publish off instead of retrying in a loop', () => 
   }
 });
 
-test('usage comes from the Omarchy records the Agents panel keeps', async () => {
-  const { OmarchyUsage, mergeUsage } = await import('../src/usage.js');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-usage-'));
-  let changes = 0;
-  const u = new OmarchyUsage({ dir, updater: 'definitely-not-a-command', onChange: () => changes++ });
-  fs.writeFileSync(path.join(dir, 'claude.json'), JSON.stringify({ tierLabel: 'Max 20x', limits: [{ label: 'Weekly', percent: 0.18, resetsAt: '2026-11-12T00:00:00Z' }], todayPrompts: 3, todayTotalTokens: 2.5e6 }));
-  u.refresh(['claudeAgent', 'codex']);
-  assert.equal(changes, 1);
-  const e = mergeUsage({ instanceId: 'claudeAgent', displayName: 'Claude' }, u.forInstance('claudeAgent'));
-  assert.equal(e.plan, 'Max 20x');
-  assert.deepEqual(e.windows.map((w) => [w.label, w.used]), [['Weekly', 18]]);
-  assert.equal(e.today, 'Today: 3 prompts · 3M tokens');
-  u.refresh(['claudeAgent']); // unchanged file: no re-read, no change event
-  assert.equal(changes, 1);
-});
-
 test('slot manifests are identical and keep the live data out of addon-manager fingerprints', () => {
   const dir = tempAddons(3);
   const read = (i, f) => fs.readFileSync(path.join(dir, `AmpCode_S00${i}`, f), 'utf8');
@@ -1060,269 +878,191 @@ test('slot manifests are identical and keep the live data out of addon-manager f
   assert.doesNotMatch(xml, /<(?:Include|Script)\s+file=["']((?:(?<!\.\.).)+)["']\s*\/>/is);
 });
 
-test('reopening a settled thread sends the reason Amp requires', async () => {
-  const { T3Client } = await import('../src/t3.js');
-  const c = new T3Client({ tokenProvider: async () => 'x' });
-  const sent = [];
-  c.request = async (tag, payload) => sent.push([tag, payload]);
-  await c.unsettle('t1');
-  assert.equal(sent[0][0], 'orchestration.dispatchCommand');
-  assert.equal(sent[0][1].type, 'thread.unsettle');
-  assert.equal(sent[0][1].reason, 'user');
-});
-
-test('schema errors from Amp read as a version mismatch', () => {
-  assert.match(friendlyError('Missing key\n  at ["reason"]'), /didn't accept that request \(it wants "reason"\)/);
-  assert.equal(friendlyError('nothing is running in that thread'), 'nothing is running in that thread');
-});
-
-test('a settled thread shows as settled even with an unreviewed plan', async () => {
-  const { threadStatus } = await import('../src/t3.js');
-  const t = { status: 'completed', hasActionableProposedPlan: true, settledOverride: 'settled' };
-  assert.equal(threadStatus(t), 'settled');
-  assert.equal(threadStatus({ ...t, settledOverride: null }), 'plan');
-  assert.equal(threadStatus({ ...t, pendingRuntimeRequest: { kind: 'user_input' } }), 'input');
-});
-
-test('a thread waiting on a watched PR or another thread is waiting, not open', async () => {
-  const { threadStatus, waitingOn } = await import('../src/t3.js');
-  const watch = { taskId: 'pull-request-watch:x#1', description: 'Watching pull request #1', awaited: true, kind: 'monitor' };
-  const t = { status: 'completed', pendingBackgroundTasks: [watch] };
-  assert.equal(threadStatus(t), 'waiting');
-  assert.equal(waitingOn(t), 'Watching pull request #1');
-  assert.equal(threadStatus({ ...t, pendingBackgroundTasks: [{ ...watch, awaited: false }] }), 'open');
-  assert.equal(threadStatus({ ...t, status: 'running', activityRunStatus: 'running' }), 'working', 'while its run goes on a thread is Working, as in Amp');
-  assert.equal(threadStatus({ ...t, pendingRuntimeRequest: { kind: 'approval' } }), 'input', 'needing the player wins');
-});
-
-test('a running thread blocked on another thread is waiting, as in Amp', async () => {
-  const { threadStatus, waitingOn } = await import('../src/t3.js');
-  const t = { status: 'running', activityRunStatus: 'running', blockedOnThreadWait: true };
-  assert.equal(threadStatus(t), 'waiting');
-  assert.equal(waitingOn(t), 'Waiting on another thread');
-  assert.equal(threadStatus({ ...t, blockedOnThreadWait: false }), 'working');
-  assert.equal(threadStatus({ status: 'completed', blockedOnThreadWait: true }), 'open', 'the flag counts only during a run');
-});
-
-test('a thread waiting on its subagent or a background task is waiting, as in Amp', async () => {
-  const { threadStatus, waitingOn } = await import('../src/t3.js');
-  // The shape Amp sends: subagent and background tasks carry no awaited flag.
-  const subagent = { taskId: 'a1', description: 'Build bridge half', kind: 'subagent', providerInstanceId: 'claudeAgent' };
-  const t = { status: 'completed', pendingBackgroundTasks: [subagent] };
-  assert.equal(threadStatus(t), 'waiting');
-  assert.equal(waitingOn(t), 'Build bridge half');
-  assert.equal(threadStatus({ ...t, pendingBackgroundTasks: [{ taskId: 'b', kind: 'background_task' }] }), 'waiting');
-  assert.equal(threadStatus({ ...t, pendingBackgroundTasks: [{ taskId: 'c', kind: 'command' }] }), 'open', 'a background command is not waited on');
-  assert.equal(threadStatus({ ...t, pendingBackgroundTasks: [{ taskId: 'm', kind: 'monitor' }] }), 'open', 'nor is a monitor nobody awaits');
-  assert.equal(threadStatus({ ...t, status: 'failed' }), 'failed', 'a failed run shows as failed, not waiting');
-});
-
-test('a waiting thread is listed with what it waits for, timed from the end of its last run', () => {
-  const { b } = fakeBridge();
-  b.t3.threads.set('pr-watch', { id: 'pr-watch', title: 'Watch', projectId: 'p1', status: 'completed', updatedAt: new Date().toISOString(),
-    latestRunStartedAt: '2026-01-01T00:00:00Z', latestRunCompletedAt: '2026-01-01T00:05:00Z',
-    pendingBackgroundTasks: [{ taskId: 'w', description: 'Watching pull request #7', awaited: true, kind: 'monitor' }] });
-  const t = b.buildSnapshot().threads.find((x) => x.id === 'pr-watch');
-  assert.equal(t?.s, 'waiting');
-  assert.equal(t?.l, 'Watching pull request #7');
-  assert.equal(t?.st, Date.parse('2026-01-01T00:05:00Z') / 1000, 'waiting counts from the end of the last run');
-  assert.equal(t?.run, undefined, 'nothing is running to stop');
-});
-
-test('a thread whose run is blocked on another thread can still be stopped, and churns no slots', () => {
-  const { b } = fakeBridge();
-  const base = { id: 'parent', title: 'Parent', projectId: 'p1', status: 'running', activityRunStatus: 'running', activityRunStartedAt: '2026-01-01T00:00:00Z', blockedOnThreadWait: true,
-    latestVisibleMessage: { role: 'assistant', text: 'Starting the subagent' }, pendingBackgroundTasks: [{ taskId: 'a1', description: 'Build bridge half', kind: 'subagent' }] };
-  b.t3.threads.set('parent', { ...base, updatedAt: '2026-01-01T00:01:00Z' });
-  const first = b.buildSnapshot().threads.find((x) => x.id === 'parent');
-  assert.equal(first?.s, 'waiting');
-  assert.equal(first?.run, true, 'the addon is told the run is still going');
-  assert.equal(first?.st, Date.parse('2026-01-01T00:00:00Z') / 1000, 'timed from the start of the run');
-  b.t3.threads.set('parent', { ...base, updatedAt: '2026-01-01T00:02:00Z', latestVisibleMessage: { role: 'assistant', text: 'Still going' } });
-  const second = b.buildSnapshot().threads.find((x) => x.id === 'parent');
-  assert.deepEqual(second, first, 'tool calls during the run change nothing the game is sent');
-});
-
-test('a subagent thread waiting on its own subagent stays listed', () => {
-  const { b } = fakeBridge();
-  b.t3.threads.set('kid', { id: 'kid', title: 'Kid', projectId: 'p1', status: 'completed', lineage: { parentThreadId: 't1' },
-    updatedAt: new Date().toISOString(), pendingBackgroundTasks: [{ taskId: 'g', kind: 'subagent' }] });
-  assert.equal(b.buildSnapshot().threads.find((x) => x.id === 'kid')?.s, 'waiting');
-});
-
-test('a thread whose child threads still run is waiting on them, as in Amp', () => {
-  const { b } = fakeBridge();
-  const said = [];
-  b.announce = (t, status) => said.push(status);
-  const now = new Date().toISOString();
-  // Amp lists no pending task on the parent for a delegated child thread.
-  const lead = { id: 'lead', title: 'Lead', projectId: 'p1', status: 'completed', latestRunCompletedAt: '2026-01-01T00:05:00Z', updatedAt: now };
-  const kid = { id: 'kid', title: 'Kid', projectId: 'p1', status: 'running', activityRunStatus: 'running', lineage: { parentThreadId: 'lead' }, updatedAt: now };
-  b.t3.threads.set('lead', lead);
-  b.t3.threads.set('kid', kid);
-  b.onT3Change({ kind: 'thread', prev: { ...lead, status: 'running', activityRunStatus: 'running' }, thread: lead });
-  assert.deepEqual(said, [], 'the parent’s run ending while a child runs is not announced');
-  const row = () => b.buildSnapshot().threads.find((x) => x.id === 'lead');
-  assert.deepEqual([row().s, row().l, row().st], ['waiting', 'Waiting on 1 subagent', Date.parse('2026-01-01T00:05:00Z') / 1000]);
-  b.t3.threads.set('kid', { ...kid, status: 'completed', activityRunStatus: null });
-  assert.equal(row().s, 'open', 'done once its children are');
-  b.t3.threads.set('fork', { ...kid, id: 'fork', lineage: { parentThreadId: 'lead', relationshipToParent: 'fork' } });
-  assert.equal(row().s, 'open', 'a running fork is a thread of its own and holds nobody');
-});
-
-test('a message to a thread whose run goes on is queued, even while that run waits', async () => {
-  const { T3Client } = await import('../src/t3.js');
-  const c = new T3Client({ tokenProvider: async () => 'x' });
-  const modes = [];
-  c.dispatch = async (command) => modes.push(command.dispatchMode);
-  const run = { status: 'running', activityRunStatus: 'running', activeRunId: 'r1' };
-  c.threads.set('ended', { id: 'ended', status: 'completed', activityRunStatus: null, activeRunId: null, pendingBackgroundTasks: [{ taskId: 'a', kind: 'subagent' }] });
-  c.threads.set('running', { id: 'running', ...run });
-  c.threads.set('blocked', { id: 'blocked', ...run, blockedOnThreadWait: true });
-  c.threads.set('awaiting', { id: 'awaiting', ...run, pendingBackgroundTasks: [{ taskId: 'b', kind: 'subagent' }] });
-  for (const id of ['ended', 'running', 'blocked', 'awaiting']) await c.sendMessage(id, 'hi');
-  await c.sendMessage('blocked', 'hi', 'steer');
-  assert.deepEqual(modes, [
-    { type: 'start_immediately' },
-    { type: 'queue_after_active' },
-    { type: 'queue_after_active' },
-    { type: 'queue_after_active' },
-    { type: 'steer_active', targetRunId: 'r1' },
-  ]);
-});
-
-test('ending a turn into waiting is not announced; the wait ending is', async () => {
-  const { b } = fakeBridge();
-  const said = [];
-  b.announce = (t, status) => said.push(status);
-  const base = { id: 'w', title: 'W', projectId: 'p1', updatedAt: new Date().toISOString() };
-  const running = { ...base, status: 'running', activityRunStatus: 'running' };
-  const waiting = { ...base, status: 'completed', pendingBackgroundTasks: [{ taskId: 'x', description: 'Watching pull request #7', awaited: true }] };
-  const done = { ...base, status: 'completed' };
-  b.onT3Change({ kind: 'thread', prev: running, thread: waiting });
-  assert.deepEqual(said, []);
-  b.onT3Change({ kind: 'thread', prev: waiting, thread: done });
-  assert.deepEqual(said, ['open']);
-  b.onT3Change({ kind: 'thread', prev: running, thread: { ...running, id: 'kid', lineage: { parentThreadId: 'w' }, status: 'completed', activityRunStatus: null } });
-  assert.deepEqual(said, ['open'], 'subagent threads are never announced');
-  b.t3.threads.set('e2~p', { id: 'e2~p', title: 'Parent', projectId: 'p1', status: 'running', activityRunStatus: 'running', updatedAt: base.updatedAt });
-  const remote = { ...running, id: 'remote', delegatedFrom: { environmentId: 'e2', threadId: 'p', title: 'Parent' }, _from: { key: 'e2~p', kind: 'sent' } };
-  b.onT3Change({ kind: 'thread', prev: remote, thread: { ...remote, status: 'completed', activityRunStatus: null } });
-  assert.deepEqual(said, ['open'], 'nor are tasks another machine delegated here');
-  b.t3.threads.delete('e2~p');
-  b.onT3Change({ kind: 'thread', prev: remote, thread: { ...remote, status: 'completed', activityRunStatus: null } });
-  assert.deepEqual(said, ['open'], 'even after the sender thread is archived or gone');
-  const stray = { ...remote, id: 'stray', _from: { key: null, kind: 'sent' } };
-  b.onT3Change({ kind: 'thread', prev: stray, thread: { ...stray, status: 'completed', activityRunStatus: null } });
-  assert.deepEqual(said, ['open', 'open'], 'unless the bridge doesn\'t know the machine that sent it');
-});
-
-test('running subagent threads are listed, idle ones are not', async () => {
-  const { T3Client } = await import('../src/t3.js');
-  const c = new T3Client({ tokenProvider: async () => 'x' });
-  c.onShell({ kind: 'snapshot', snapshot: { threads: [{ id: 'kid', lineage: { parentThreadId: 'p' }, status: 'running', activityRunStatus: 'running' }] } });
-  assert.ok(c.threads.has('kid'), 'the client keeps subagent threads');
-  c.onShell({ kind: 'thread.updated', thread: { id: 'kid2', lineage: { parentThreadId: 'p' }, status: 'running', activityRunStatus: 'running' } });
-  assert.ok(c.threads.has('kid2'), 'and their updates');
-
-  const { b } = fakeBridge();
-  const now = new Date().toISOString();
-  b.t3.threads.set('busy-kid', { id: 'busy-kid', title: 'Busy', projectId: 'p1', status: 'running', activityRunStatus: 'running', lineage: { parentThreadId: 't1' }, updatedAt: now });
-  b.t3.threads.set('idle-kid', { id: 'idle-kid', title: 'Idle', projectId: 'p1', status: 'completed', lineage: { parentThreadId: 't1' }, updatedAt: now });
-  const ids = b.buildSnapshot().threads.map((t) => t.id);
-  assert.ok(ids.includes('busy-kid'), 'a running subagent thread is listed');
-  assert.ok(!ids.includes('idle-kid'), 'an idle one is not');
-});
-
-test('a forked thread is a thread of its own; a subagent or side chat is not', async () => {
-  const { b } = fakeBridge();
-  const now = new Date().toISOString();
-  const idle = (id, lineage) => ({ id, title: id, projectId: 'p1', status: 'completed', updatedAt: now, lineage: { parentThreadId: 't1', rootThreadId: 't1', ...lineage } });
-  b.t3.threads.set('fork', idle('fork', { relationshipToParent: 'fork' }));
-  b.t3.threads.set('side-chat', idle('side-chat', { relationshipToParent: 'fork', sideChat: true }));
-  b.t3.threads.set('kid', idle('kid', { relationshipToParent: 'subagent' }));
-  const ids = b.buildSnapshot().threads.map((t) => t.id);
-  assert.ok(ids.includes('fork'), 'an idle fork stays listed');
-  assert.ok(!ids.includes('side-chat'), 'an idle side chat does not');
-  assert.ok(!ids.includes('kid'), 'nor an idle subagent thread');
-
-  const said = [];
-  b.announce = (t) => said.push(t.id);
-  for (const id of ['fork', 'side-chat', 'kid']) {
-    const done = b.t3.threads.get(id);
-    b.onT3Change({ kind: 'thread', prev: { ...done, status: 'running', activityRunStatus: 'running' }, thread: done });
-  }
-  assert.deepEqual(said, ['fork'], 'only the fork finishing is announced');
-
-  const { Fleet } = await import('../src/fleet.js');
-  const fleet = new Fleet({ localTokens: async () => 'x' });
-  for (const [id, t] of b.t3.threads) if (['fork', 'side-chat', 'kid'].includes(id)) fleet.local.client.threads.set(id, t);
-  assert.equal(fleet.environments()[0].threads, 1, 'and only the fork is counted');
-  b.writeStatus();
-  const counted = JSON.parse(fs.readFileSync(b.statusFile, 'utf8')).t3.threads;
-  for (const id of ['side-chat', 'kid']) b.t3.threads.delete(id);
-  b.writeStatus();
-  assert.equal(JSON.parse(fs.readFileSync(b.statusFile, 'utf8')).t3.threads, counted, 'in the status file too');
-  b.t3.threads.delete('fork');
-  b.writeStatus();
-  assert.equal(JSON.parse(fs.readFileSync(b.statusFile, 'utf8')).t3.threads, counted - 1);
-});
-
-test('a task another machine delegated here is listed and counted like a subagent thread', async () => {
-  const { b } = fakeBridge();
-  const now = new Date().toISOString();
-  const delegatedFrom = { environmentId: 'e2', threadId: 'p', title: 'Parent' };
-  const _from = { key: 'e2~p', kind: 'sent' };
-  const busy = { id: 'busy-task', title: 'Busy', projectId: 'p1', status: 'running', activityRunStatus: 'running', delegatedFrom, _from, updatedAt: now };
-  const idle = { id: 'idle-task', title: 'Idle', projectId: 'p1', status: 'completed', delegatedFrom, _from, updatedAt: now };
-  // As in Amp, one from a machine the bridge doesn't know has nothing to sit under.
-  const stray = { ...idle, id: 'stray-task', _from: { key: null, kind: 'sent' } };
-  // A thread an agent launched for the player stores delegatedFrom: null and is its own thread.
-  const handoff = { id: 'handoff', title: 'Handoff', projectId: 'p1', status: 'completed', delegatedFrom: null, updatedAt: now };
-  const statusCount = () => (b.writeStatus(), JSON.parse(fs.readFileSync(b.statusFile, 'utf8')).t3.threads);
-  const sender = { id: 'e2~p', title: 'Parent', projectId: 'p1', status: 'completed', updatedAt: now };
-  b.t3.threads.set(sender.id, sender);
-  const before = statusCount();
-  for (const t of [busy, idle, handoff, stray]) b.t3.threads.set(t.id, t);
-  assert.equal(statusCount(), before + 1, 'the status file counts only the handoff');
-  const rows = () => new Map(b.buildSnapshot().threads.map((t) => [t.id, t]));
-  const initial = rows();
-  assert.equal(initial.get('busy-task').sa, true, 'the player can open a running task through its sender');
-  assert.ok(!initial.has('idle-task'), 'an idle one is not listed');
-  assert.ok(initial.has('handoff'), 'a handoff thread is listed whatever its state');
-  assert.ok(initial.has('stray-task'), 'an idle task from an unknown sender is listed');
-  b.t3.threads.set(sender.id, { ...sender, archivedAt: now });
-  const archived = rows();
-  assert.ok(!archived.has('idle-task'), 'an idle task stays unlisted after its sender is archived');
-  assert.equal(archived.get('busy-task').sa, undefined, 'a running task keeps its own row after its sender is archived');
-  b.t3.threads.delete(sender.id);
-  const missing = rows();
-  assert.ok(!missing.has('idle-task'), 'an idle task stays unlisted when its sender is no longer in the shell');
-  assert.equal(missing.get('busy-task').sa, undefined, 'a running task keeps its own row when its sender is gone');
-
-  const { Fleet } = await import('../src/fleet.js');
-  const fleet = new Fleet({ localTokens: async () => 'x' });
-  for (const t of [busy, idle, handoff]) fleet.local.client.threads.set(t.id, t);
-  assert.equal(fleet.environments()[0].threads, 1, 'only the handoff counts as a thread of this machine');
-});
-
 const at = (min) => new Date(Date.UTC(2026, 10, 1, 0, min)).toISOString();
+const soon = (sec) => new Date(Date.now() + sec * 1000).toISOString();
+const wait = () => new Promise((r) => setTimeout(r, 20));
+const hello = (view = 't1') => ['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', view, '0.1.0'];
 
-function lineage(parent, relationship = 'subagent') {
-  return { parentThreadId: parent, relationshipToParent: parent ? relationship : null, rootThreadId: parent || 'lead' };
-}
+// Messages in the shapes Amp's /threads/{id}/messages returns.
+const userMsg = (min, text) => ({ role: 'user', createdAt: at(min), content: [{ type: 'text', text }] });
+const agentMsg = (min, blocks) => ({ role: 'assistant', createdAt: at(min), state: { type: 'complete' }, content: blocks });
+const toolUse = (id, name, input) => ({ type: 'tool_use', id, name, input });
+const toolResult = (min, id, status) => ({ role: 'user', createdAt: at(min), content: [{ type: 'tool_result', toolUseID: id, run: { status } }] });
 
-// A lead thread with an idle and a busy subagent, delivered as Amp's shell.
-function family(b) {
-  const now = new Date().toISOString();
-  const shell = (threads) => b.t3.local.client.onShell({ kind: 'snapshot', snapshot: { threads } });
-  shell([
-    { id: 'lead', title: 'Lead | the work', projectId: 'p1', status: 'completed', createdAt: at(0), updatedAt: now, lineage: lineage(null) },
-    { id: 'idle', title: 'A | b' + 'c'.repeat(100), projectId: 'p1', status: 'completed', createdAt: at(1), updatedAt: now, latestRunCompletedAt: at(9), lineage: lineage('lead') },
-    { id: 'busy', title: 'Busy', projectId: 'p1', status: 'running', activityRunStatus: 'running', activityRunStartedAt: at(3), createdAt: at(2), updatedAt: now, lineage: lineage('lead') },
+test('the open thread’s view comes from its transcript, and the game is told what Amp can’t do', () => {
+  const { b } = fakeBridge();
+  b.client = { session: 'sess', ui: 'ui1', ackedSeq: -1, flags: 'o', view: 't1', hashes: {} };
+  put(b, { id: 't1', agentState: { state: 'awaiting_approval' } });
+  const tr = transcriptFrom([
+    userMsg(0, 'clean | up'),
+    agentMsg(1, [{ type: 'text', text: 'Removing the build folder.' }, toolUse('TU-1', 'shell_command', { command: 'rm -rf build' })]),
+    toolResult(1, 'TU-1', 'blocked-on-user'),
   ]);
-  const update = (id, change) => b.t3.local.client.onShell({ kind: 'thread.updated', thread: { ...b.t3.local.client.threads.get(id), ...change } });
-  return { update };
+  b.views.set('t1', { transcript: tr, fetchedAt: Date.now() });
+  const snap = b.buildSnapshot();
+  assert.deepEqual(snap.view.msgs.map((m) => [m.r, m.t]), [['u', 'clean || up'], ['a', 'Removing the build folder.']]);
+  assert.deepEqual(snap.view.pending, { id: 'TU-1', kind: 'approval', what: 'Run a command', detail: 'rm -rf build', ext: true }, 'approved in the Amp app');
+  assert.deepEqual([snap.threads[0].s, snap.threads[0].l], ['input', 'Needs your approval']);
+  assert.deepEqual(snap.bridge.cant, { stop: true, model: true, approve: true, worktree: true });
+  b.stop();
+});
+
+test('a question the agent asks is offered with its options, and the answer goes back as a message', async () => {
+  const { b, calls } = fakeBridge();
+  const tr = transcriptFrom([userMsg(0, 'pick a db'), agentMsg(1, [toolUse('TU-q', 'ask_user_choice', { question: 'Which | one?', options: ['Postgres | 16', { label: 'SQLite', description: 'one file' }] })])]);
+  assert.deepEqual(pendingRequest(tr), {
+    id: 'TU-q',
+    kind: 'question',
+    questions: [{ id: 'answer', h: '', q: 'Which || one?', custom: undefined, opts: [{ l: 'Postgres || 16', d: undefined, v: 'Postgres | 16' }, { l: 'SQLite', d: 'one file', v: 'SQLite' }] }],
+  });
+  delete b.amp.respondAnswers; // the client's own, which sends the answer
+  b.onFrame(frame(1, [hello(), ['C', 1, 'answer', 't1', 'TU-q', 'answer', 'SQLite']]));
+  await wait();
+  assert.deepEqual(calls.map((c) => c.slice(0, 3)), [['send', 't1', 'SQLite']]);
+  b.stop();
+});
+
+test('a picked model rides along with new; switching a thread’s model, stopping and approving say why they can’t', async () => {
+  const { b, calls } = fakeBridge();
+  b.onFrame(frame(1, [
+    hello(),
+    ['C', 1, 'new', 'p1', 'go', 'anthropic', 'anthropic/claude-opus-5-5'],
+    ['C', 2, 'new', 'p1', 'auto'],
+    ['C', 3, 'new', 'p1', 'hard', '', '', 'high'],
+    ['C', 4, 'new', 'p1', 'branch it', 'openai', 'openai/gpt-x', 'high', '1'],
+    ['C', 5, 'model', 't1', 'openai', 'openai/gpt-y'],
+    ['C', 6, 'stop', 't1'],
+    ['C', 7, 'approve', 't1', 'TU-1', 'accept'],
+  ]));
+  await wait();
+  const news = calls.filter((c) => c[0] === 'new');
+  assert.deepEqual(news.find((c) => c[2] === 'go')[4], { model: { instanceId: 'anthropic', model: 'anthropic/claude-opus-5-5' } });
+  assert.deepEqual(news.find((c) => c[2] === 'auto')[4], {}, 'no pick: Amp picks');
+  assert.deepEqual(news.find((c) => c[2] === 'hard')[4], { effort: 'high' }, 'only a level picked: on the default model');
+  assert.deepEqual(news.find((c) => c[2] === 'branch it')[4], { model: { instanceId: 'openai', model: 'openai/gpt-x' }, effort: 'high' }, 'an old addon’s worktree flag is ignored');
+  const failed = Object.fromEntries(b.results.filter((r) => r.ok === false).map((r) => [r.id, r.msg]));
+  assert.match(failed[5], /new thread/);
+  assert.match(failed[6], /Stop it in the Amp app/);
+  assert.match(failed[7], /Approve it in the Amp app/);
+  b.stop();
+});
+
+test('the model list is only sent while the addon reports a different one, with the skills every model shares', () => {
+  const { b } = fakeBridge();
+  b.amp.models = {
+    startModel: 'anthropic/a',
+    models: [
+      { id: 'anthropic/a', name: 'A | B', efforts: ['low', 'high'], defaultEffort: 'high' },
+      { id: 'anthropic/b', name: 'B', efforts: ['low', 'high'], defaultEffort: 'high' },
+      { id: 'anthropic/n', name: 'N' },
+      { id: 'openai/o', name: 'O', efforts: ['low', 'max'], defaultEffort: 'max' },
+    ],
+  };
+  b.amp.skills = [{ name: 'deploy', description: 'Ship | it' }];
+  b.onFrame(frame(1, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', '', '0.1.0', '8']]));
+  const snap = b.buildSnapshot();
+  assert.deepEqual(snap.models.g, [{
+    e: '',
+    x: [
+      { k: 'effort', d: 'high', o: [{ i: 'low', l: 'Low' }, { i: 'high', l: 'High' }] },
+      { k: 'effort', d: 'max', o: [{ i: 'low', l: 'Low' }, { i: 'max', l: 'Max' }] },
+    ],
+    p: [
+      { i: 'anthropic', n: 'Anthropic', m: [{ s: 'anthropic/a', l: 'A || B', r: 1 }, { s: 'anthropic/b', l: 'B', r: 1 }, { s: 'anthropic/n', l: 'N', r: undefined }] },
+      { i: 'openai', n: 'OpenAI', m: [{ s: 'openai/o', l: 'O', r: 2 }] },
+    ],
+    c: [{ t: '$deploy', d: 'Ship || it' }],
+  }], 'grouped by provider; models with the same levels share a set; one skill list for all');
+  assert.deepEqual([snap.projects[0].dm, snap.projects[0].de], ['anthropic\tanthropic/a', 'high'], 'Amp’s start model is the default');
+  b.onFrame(frame(2, [['H', 1, 'sess', 'ui1', 1, 1, 0, 'o', '', '0.1.0', '8', snap.models.h]]));
+  assert.equal(b.buildSnapshot().models, undefined, 'the addon has this list');
+  b.amp.skills.push({ name: 'fmt' });
+  assert.ok(b.buildSnapshot().models, 'a new skill sends the list again');
+  b.amp.models = null;
+  assert.deepEqual(b.buildSnapshot().models.g, [], 'no models clears the list');
+  b.stop();
+});
+
+test('the message box suggests each skill once, with a short description', () => {
+  const list = commandList([
+    { name: 'review', description: 'Review | the diff' },
+    { name: 'Review', description: 'the same name' },
+    { name: 'not a name', description: 'spaces' },
+    { name: 'wordy', description: `First line\n\n  second   line ${'x'.repeat(100)}` },
+    { name: 'quiet' },
+    null,
+  ]);
+  assert.deepEqual(list.map((c) => c.t), ['$review', '$wordy', '$quiet']);
+  assert.equal(list[0].d, 'Review || the diff', 'escaped for the game');
+  assert.equal(list[1].d.includes('\n'), false);
+  assert.ok(list[1].d.startsWith('First line second line x'));
+  assert.equal(Array.from(list[1].d).length, 60, 'descriptions are kept short');
+  assert.ok(list[1].d.endsWith('…'));
+  assert.equal(list[2].d, undefined, 'no description, no field');
+  assert.equal(commandList(Array.from({ length: 500 }, (_, i) => ({ name: `s${i}` }))).length, 200, 'the list is capped');
+  assert.deepEqual(commandList(undefined), []);
+});
+
+test('a finished turn or a question is announced; a sub-thread’s and a snoozed thread’s are not', () => {
+  const { b } = fakeBridge();
+  b.amp.on('change', (ev) => b.onAmpChange(ev));
+  const said = [];
+  b.announce = async (t, s) => said.push([t.id, s]);
+  put(b, { id: 'w', agentState: { state: 'working' } }, { id: 'sub', mainThreadID: 'w', agentState: { state: 'working' } }, { id: 'z', agentState: { state: 'working' } });
+  b.amp.marks.snoozes.z = { kind: 'indefinite' };
+  put(b, { id: 'w', updatedAt: soon(1) }, { id: 'sub', mainThreadID: 'w', updatedAt: soon(1) }, { id: 'z', updatedAt: soon(1) });
+  assert.deepEqual(said, [['w', 'open']]);
+  put(b, { id: 'w', agentState: { state: 'awaiting_approval' }, updatedAt: soon(2) });
+  assert.deepEqual(said, [['w', 'open'], ['w', 'input']]);
+  b.stop();
+});
+
+test('a sub-thread is listed only while it works; a thread another thread started is a thread of its own', () => {
+  const { b } = fakeBridge();
+  put(b, { id: 'busy-kid', mainThreadID: 't1', agentState: { state: 'working' } }, { id: 'idle-kid', mainThreadID: 't1' }, { id: 'started', parentThreadID: 't1' });
+  const rows = b.buildSnapshot().threads;
+  assert.deepEqual(rows.map((r) => r.id).sort(), ['busy-kid', 'started', 't1']);
+  assert.equal(rows.find((r) => r.id === 'busy-kid').sa, true, 'grouped under its listed main thread');
+  assert.equal(rows.find((r) => r.id === 'started').sa, undefined);
+  b.writeStatus();
+  assert.equal(JSON.parse(fs.readFileSync(b.statusFile, 'utf8')).amp.threads, 2, 'sub-threads are not counted');
+  b.stop();
+});
+
+test('threads say which machine they run on: this computer, another host, or an orb', () => {
+  const { b } = fakeBridge();
+  put(b, { id: 'here', hostname: os.hostname() }, { id: 'away', hostname: 'laptop | 2' }, { id: 'cloud' });
+  const snap = b.buildSnapshot();
+  const env = (id) => snap.threads.find((r) => r.id === id).env;
+  assert.deepEqual([env('here'), env('away'), env('cloud')], [undefined, 'laptop || 2', 'Orb']);
+  assert.deepEqual(snap.bridge.envs.map((e) => [e.label, e.n, e.local]), [['this computer', 1, true], ['Orb', 2, undefined], ['laptop || 2', 1, undefined]]);
+  b.stop();
+});
+
+test('snoozing from the game goes to Amp, and the thread shows as snoozed until it is needed', async () => {
+  const { b } = fakeBridge();
+  const patched = [];
+  b.amp.organize = async (id, change) => patched.push([id, change]);
+  put(b, { id: 't1' });
+  b.onFrame(frame(1, [hello(), ['C', 1, 'snooze', 't1', 'needed']]));
+  await wait();
+  assert.deepEqual(patched, [['t1', { snooze: 'next_message' }]]);
+  const row = b.buildSnapshot().threads[0];
+  assert.deepEqual([row.s, row.w], ['snoozed', undefined], 'no wake time to show');
+  assert.equal(b.results.at(-1).msg, "Snoozed: until I'm needed");
+  b.stop();
+});
+
+// A lead thread with an idle and a busy sub-thread, as Amp's thread list gives them.
+function family(b) {
+  const recent = new Date(Date.now() - 60000).toISOString();
+  put(b,
+    { id: 'lead', title: 'Lead | the work', createdAt: at(0) },
+    { id: 'idle', title: 'A | b' + 'c'.repeat(100), mainThreadID: 'lead', parentThreadID: 'lead', createdAt: at(1), updatedAt: recent },
+    { id: 'busy', title: 'Busy', mainThreadID: 'lead', parentThreadID: 'lead', agentState: { state: 'working', updatedAt: at(3) }, createdAt: at(2) },
+  );
+  const update = (id, change) => put(b, { ...b.raws.get(id), ...change });
+  return { update, recent };
 }
 
 function view(b, id) {
@@ -1332,7 +1072,7 @@ function view(b, id) {
 
 test('the open thread’s family: its children, its parent, and its own header when the list leaves it out', () => {
   const { b } = fakeBridge();
-  family(b);
+  const { recent } = family(b);
   const long = 'A || b' + 'c'.repeat(75);
 
   const lead = view(b, 'lead');
@@ -1348,16 +1088,16 @@ test('the open thread’s family: its children, its parent, and its own header w
   }, 'children in start order; a title is cut to 80 characters, then escaped');
 
   const idle = view(b, 'idle');
-  assert.ok(!idle.threads.some((t) => t.id === 'idle'), 'an idle subagent is not listed');
+  assert.ok(!idle.threads.some((t) => t.id === 'idle'), 'an idle sub-thread is not listed');
   assert.deepEqual(idle.fam.up, { id: 'lead', t: 'Lead || the work', s: 'open', k: 'sub', env: undefined });
   assert.equal(idle.fam.kids, undefined);
   const me = idle.fam.me;
   assert.deepEqual([me.id, me.title, me.p, me.s, me.l], ['idle', 'A || b' + 'c'.repeat(100), 'p1', 'open', 'Finished'], 'the header a list row would give');
-  assert.equal(me.u, Date.parse(at(9)) / 1000, 'aged from the end of its last run');
+  assert.equal(me.u, Math.floor(Date.parse(recent) / 1000));
   assert.equal(me.last, undefined);
 
   const busy = view(b, 'busy');
-  assert.ok(busy.threads.some((t) => t.id === 'busy'), 'a working subagent is listed');
+  assert.ok(busy.threads.some((t) => t.id === 'busy'), 'a working sub-thread is listed');
   assert.equal(busy.fam.me, undefined, 'so it needs no header of its own');
   assert.equal(busy.fam.up.id, 'lead');
 
@@ -1367,82 +1107,39 @@ test('the open thread’s family: its children, its parent, and its own header w
   b.stop();
 });
 
-test('a subagent the provider started takes its status from its parent, where Amp keeps it', async () => {
+test('a relative on another machine is named with it, and a parent the bridge can’t see is still shown', () => {
   const { b } = fakeBridge();
-  const now = new Date().toISOString();
-  // The shape Amp sends for Claude's own subagents: the subagent's thread stays idle
-  // while it runs, and the parent's projection lists it with its real status.
-  b.t3.local.client.onShell({ kind: 'snapshot', snapshot: { threads: [
-    { id: 'lead', title: 'Lead', projectId: 'p1', status: 'running', activityRunStatus: 'running', createdAt: at(0), updatedAt: now, lineage: lineage(null) },
-    { id: 'kid', title: 'Hold', projectId: 'p1', status: 'idle', creationSource: 'provider', createdAt: at(1), updatedAt: now, lineage: lineage('lead') },
-  ] } });
-  let status = 'running';
-  b.t3.threadProjection = async (id) => ({ messages: [], turnItems: [], runtimeRequests: [], runs: [], subagents: id === 'lead' ? [{ childThreadId: 'kid', status }] : [] });
-
-  b.client = { session: 'sess', ui: 'ui1', ackedSeq: -1, flags: 'o', view: 'lead', hashes: {} };
-  await b.refreshView('lead', true);
-  assert.equal(view(b, 'lead').fam.kids[0].s, 'working', 'a running subagent is working, not finished');
-  status = 'failed';
-  await b.refreshView('lead', true);
-  assert.equal(view(b, 'lead').fam.kids[0].s, 'failed');
-  status = 'completed';
-  await b.refreshView('lead', true);
-  assert.equal(view(b, 'lead').fam.kids[0].s, 'open');
-
-  status = 'running';
-  b.views.clear();
-  b.client.view = 'kid';
-  await b.refreshView('kid', true);
-  await b.views.get('lead')?.inflight;
-  assert.equal(view(b, 'kid').threads.find((r) => r.id === 'kid')?.s, 'working', 'opening the subagent loads its parent, so its own row is right too');
-  assert.equal(view(b, 'kid').fam.ro, true, 'a subagent its provider started takes no messages, so the game is told');
-  assert.equal(view(b, 'lead').fam?.ro, undefined, 'its parent does');
-  status = 'waiting';
-  b.client.view = 'lead';
-  await b.refreshView('lead', true);
-  assert.equal(view(b, 'lead').fam.kids[0].s, 'waiting', 'a subagent waiting on its own work shows as waiting');
-  b.stop();
-});
-
-test('a relative on another machine is named with it, and a sender on an unknown machine can’t be opened', () => {
-  const { b } = fakeBridge(8, { environments: [{ code: 'e1', id: 'env-laptop', label: 'Laptop | 2', urls: [] }] });
   family(b);
-  b.t3.local.client.onConfig({ type: 'snapshot', config: { environment: { environmentId: 'env-desk', label: 'Desk' } } });
-  const [, laptop] = b.t3.envs;
-  laptop.client.onShell({ kind: 'snapshot', snapshot: { threads: [
-    { id: 'helper', title: 'Helper', projectId: 'lp', status: 'completed', createdAt: at(5), updatedAt: at(6), delegatedFrom: { environmentId: 'env-desk', threadId: 'lead', title: 'Lead' } },
-    { id: 'stray', title: 'Stray', projectId: 'lp', status: 'completed', createdAt: at(5), updatedAt: at(6), delegatedFrom: { environmentId: 'env-gone', threadId: 'x', title: 'From | afar' } },
-  ] } });
-
-  assert.deepEqual(view(b, 'lead').fam.kids.at(-1), { id: 'e1~helper', t: 'Helper', s: 'open', k: 'sent', env: 'Laptop || 2' });
-  assert.deepEqual(view(b, 'e1~helper').fam.up, { id: 'lead', t: 'Lead || the work', s: 'open', k: 'sent', env: 'Desk' });
-  assert.deepEqual(view(b, 'e1~stray').fam.up, { id: undefined, t: 'From || afar', s: undefined, k: 'sent', env: undefined });
+  put(b, { id: 'helper', title: 'Helper', parentThreadID: 'lead', hostname: 'laptop | 2', createdAt: at(5) }, { id: 'stray', title: 'Stray', parentThreadID: 'T-gone', createdAt: at(5) });
+  assert.deepEqual(view(b, 'lead').fam.kids.at(-1), { id: 'helper', t: 'Helper', s: 'open', k: 'child', env: 'laptop || 2' });
+  assert.deepEqual(view(b, 'helper').fam.up, { id: 'lead', t: 'Lead || the work', s: 'open', k: 'child', env: 'Orb' });
+  assert.deepEqual(view(b, 'stray').fam.up, { id: undefined, t: "A thread the bridge can't see", s: undefined, k: 'child', env: undefined });
   b.stop();
 });
 
 test('the family part keeps its hash through replies and a child’s tool calls, and a hidden child’s update costs no publish', () => {
   const { b } = fakeBridge();
   const { update } = family(b);
-  const leadDetail = { messages: [{ role: 'assistant', text: 'one', createdAt: at(4) }], turnItems: [], runtimeRequests: [], runs: [] };
-  b.views.set('lead', { projection: leadDetail, fetchedAt: Date.now() });
+  const leadTr = transcriptFrom([agentMsg(4, [{ type: 'text', text: 'one' }])]);
+  b.views.set('lead', { transcript: leadTr, fetchedAt: Date.now() });
   const first = view(b, 'lead');
 
-  leadDetail.messages.push({ role: 'assistant', text: 'two', createdAt: at(5) });
-  b.views.set('busy', { projection: { runs: [{ id: 'r' }], turnItems: [{ runId: 'r', type: 'command_execution', status: 'running', input: 'ls' }] }, fetchedAt: Date.now() });
-  update('busy', { updatedAt: new Date(Date.now() + 1000).toISOString() });
+  leadTr.messages.push({ role: 'assistant', text: 'two', createdAt: at(5) });
+  b.views.set('busy', { transcript: transcriptFrom([userMsg(2, 'go'), agentMsg(3, [toolUse('TU-1', 'shell_command', { command: 'ls' })])]), fetchedAt: Date.now() });
+  update('busy', { updatedAt: soon(1) });
   const later = b.buildSnapshot();
   assert.notEqual(later.x.v, first.x.v, 'the transcript changed');
   assert.equal(later.threads.find((t) => t.id === 'busy').l, 'Running ls', 'the child’s activity changed');
   assert.equal(later.x.f, first.x.f);
 
-  b.t3.on('change', (ev) => b.onT3Change(ev));
+  b.amp.on('change', (ev) => b.onAmpChange(ev));
   assert.ok(b.publishNow());
-  update('idle', { updatedAt: new Date(Date.now() + 2000).toISOString(), lastVisitedAt: new Date().toISOString() });
+  update('idle', { updatedAt: soon(2) });
   assert.equal(b.publishNow(), false, 'a hidden child’s update with nothing shown changed');
-  update('idle', { title: 'Renamed', updatedAt: new Date(Date.now() + 3000).toISOString() });
+  update('idle', { title: 'Renamed', updatedAt: soon(3) });
   assert.ok(b.publishNow(), 'its new title is shown, so it goes');
 
-  update('idle', { status: 'running', activityRunStatus: 'running', updatedAt: new Date(Date.now() + 4000).toISOString() });
+  update('idle', { agentState: { state: 'working' }, updatedAt: soon(4) });
   assert.notEqual(b.buildSnapshot().x.f, first.x.f, 'a child starting work changes the family');
   b.stop();
 });
@@ -1451,12 +1148,12 @@ test('the family part is left out of later slots while the addon holds it, never
   const { b, dir } = fakeBridge();
   const { update } = family(b);
   const slot = (i) => fs.readFileSync(path.join(dir, `AmpCode_S${String(i).padStart(3, '0')}`, 'Inbox.lua'), 'latin1');
-  const hello = (seq, x = {}) => b.onFrame(frame(seq, [['H', 1, 'sess', 'ui1', 4, 1, b.lastGen, 'o', 'idle', '0.1.0', '8', '', x.l || '', x.p || '', x.v || '', x.f || '']]));
-  hello(1);
+  const helloFor = (seq, x = {}) => b.onFrame(frame(seq, [['H', 1, 'sess', 'ui1', 4, 1, b.lastGen, 'o', 'idle', '0.1.0', '8', '', x.l || '', x.p || '', x.v || '', x.f || '']]));
+  helloFor(1);
   const first = b.buildSnapshot();
   assert.ok(b.publishNow('test'));
   // Its next hello says it applied that snapshot.
-  hello(2, first.x);
+  helloFor(2, first.x);
   assert.equal(b.client.hashes.fam, first.x.f);
   assert.ok(b.publishNow('test'));
   for (const i of [1, 2, 3]) assert.match(slot(i), /fam=\{id="idle"/, `slot ${i} is complete`);
@@ -1464,7 +1161,7 @@ test('the family part is left out of later slots while the addon holds it, never
   assert.match(slot(4), /same="pvf"/);
 
   // The parent starts a run: the family changed, so the addon's copy is stale.
-  update('lead', { status: 'running', activityRunStatus: 'running', updatedAt: new Date(Date.now() + 1000).toISOString() });
+  update('lead', { agentState: { state: 'working' }, updatedAt: soon(1) });
   assert.ok(b.publishNow('test'));
   assert.match(slot(4), /fam=\{id="idle"/, 'a changed family is sent');
   assert.equal(b.client.hashes.fam, null, 'and the old hash is no longer trusted');

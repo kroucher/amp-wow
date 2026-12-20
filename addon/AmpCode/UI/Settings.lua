@@ -57,7 +57,6 @@ local CHECKS = {
 	{ section = "notices", key = "quietInstances", label = "Stay quiet in dungeons, raids and PvP", title = "Stay quiet in dungeons, raids and PvP", desc = "Notices and read-aloud wait until you're out. They always wait during combat.", tip = "Notices and read-aloud wait until you're out. They always wait during combat.", after = function() ns.Transport:Touch() end },
 	{ section = "voice", key = "autoRead", label = "Read finished replies aloud", title = "Read finished replies aloud", desc = "Speak the reply when a thread finishes.", after = function() ns.Transport:Touch() end },
 	{ section = "threads", key = "steerFollowUps", label = "Steer a working thread with follow-ups", title = "Steer a working thread", desc = "A message sent while a thread is working goes into its current run.", tip = "A message to a thread that's still working goes into its current run, as in Amp. Turn this off to queue it until the run finishes.", after = function() ns.Main:Refresh() end },
-	{ section = "threads", key = "newWorktree", label = "Start new threads in a worktree", title = "Start new threads in a worktree", desc = "Each new thread gets its own git branch and checkout, named after the task.", tip = "Each new thread gets its own git branch and checkout, so it can't collide with the project folder. Amp names the branch after the task." },
 	{ section = "threads", key = "subagentRows", label = "List running subagents on their own", title = "List running subagents on their own", desc = "Turn this off to group running subagents under their parent.", tip = "A running subagent gets its own row in the thread list and tracker. Turn this off to group it under the thread that started it when both are listed. A subagent that needs your answer or approval is listed either way.", after = function() ns.ThreadList:Refresh(true); ns.Tracker:Refresh(); ns.MinimapButton:Refresh() end },
 	{ section = "voice", key = "dictateSend", label = "Send dictated messages right away", title = "Send dictated messages right away", desc = "A finished dictation is sent as soon as you stop talking." },
 	{ section = "threads", key = "quickReplies", label = "Show quick replies under finished threads", title = "Show quick replies", desc = "Suggested replies under a thread that just finished.", after = function() ns.Transcript:Refresh(true) end },
@@ -628,10 +627,10 @@ function S:Refresh()
 	local b = ns.Store.data.bridge or {}
 	local lines = {
 		"Bridge: " .. (b.version and ns.Color("green", "amp-wow " .. b.version) or ns.Color("red", "not heard from")),
-		"Amp: " .. (b.t3 == "connected" and ns.Color("green", "connected" .. (b.server and (" (" .. b.server .. ")") or "")) or ns.Color("red", b.t3 or "unknown"))
-			.. (b.t3err and ns.Color("grey", " — " .. b.t3err) or ""),
+		"Amp: " .. (b.amp == "connected" and ns.Color("green", "connected" .. (b.host and (" (" .. b.host .. ")") or "")) or ns.Color("red", b.amp or "unknown"))
+			.. (b.amperr and ns.Color("grey", " — " .. b.amperr) or ""),
 		(function()
-			if not b.envs then return "Machines: this computer only " .. ns.Color("grey", "(add more with amp-wow env add <host>)") end
+			if not b.envs then return "Machines: this computer only " .. ns.Color("grey", "(threads on your other machines and in orbs show up on their own)") end
 			local parts = {}
 			for _, e in ipairs(b.envs) do
 				local ok = e.state == "connected"

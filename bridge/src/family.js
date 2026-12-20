@@ -1,7 +1,7 @@
-// A thread's family, from the Fleet's thread map: where it came from and the threads
+// A thread's family, from the Amp client's thread map: where it came from and the threads
 // that came from it. Direct relatives only; opening a child shows its own children.
 
-import { threadStatus } from './t3.js';
+import { threadStatus } from './amp.js';
 
 // `up` is the thread's `_from` plus that thread when the map has it, or null. `kids`
 // are the threads on any machine whose `_from` points at `key`, in the order they

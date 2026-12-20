@@ -5,14 +5,14 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are reviewed, and [docs/
 ## Layout
 
 - `addon/AmpCode/`: the WoW: Forever addon (Lua 5.1, Blizzard UI templates). `Core/` holds the link to the bridge (`Transport.lua`, `Codec.lua`, `Crypto.lua`) and state; `UI/` holds the window, tracker, notices, controller support and minimap button.
-- `bridge/`: the Node bridge (`amp-wow`), with no npm dependencies. `src/bridge.js` handles commands, pacing and snapshots, `src/amp.js` and `src/fleet.js` talk to Amp, `src/slots.js` writes slots and bells, `src/capture.js` reads the strip, `src/wow.js` finds the game.
+- `bridge/`: the Node bridge (`amp-wow`), with no npm dependencies. `src/bridge.js` handles commands, pacing and snapshots, `src/amp.js` talks to Amp (its External API and the `amp` CLI), `src/auth.js` keeps the token, `src/usage.js` reads `amp usage`, `src/slots.js` writes slots and bells, `src/capture.js` reads the strip, `src/wow.js` finds the game.
 - `tools/`: the WoW API stub and headless addon tests.
 
 ## Platforms
 
-Linux (Omarchy, and CachyOS with KDE Plasma, the game under Proton) and macOS (the native client) are supported. Keep platform differences inside the module that owns them: `wow.js` (install folders and the running client: Wine prefixes, including those Faugus Launcher and Lutris record, and `/proc` on Linux; Battle.net's records and `ps` on macOS), `capture.js` (`grim` on Hyprland, KWin's D-Bus API through `busctl` on KDE Plasma, `maim` on X11, or ImageMagick's `import` without it; CoreGraphics' window list through JXA and `screencapture` on macOS, which needs the Screen Recording permission), `voice.js` (`spd-say`/`espeak-ng`, or `say`), `envs.js` (the Tailscale CLI inside `Tailscale.app` on macOS) and the service in `bin/amp-wow.js` (a systemd user unit or a launchd agent). On macOS, use only tools that ship with the system: nothing to compile or install. On KDE Plasma, likewise use only what Plasma and systemd ship.
+Linux (Omarchy, and CachyOS with KDE Plasma, the game under Proton) and macOS (the native client) are supported. Keep platform differences inside the module that owns them: `wow.js` (install folders and the running client: Wine prefixes, including those Faugus Launcher and Lutris record, and `/proc` on Linux; Battle.net's records and `ps` on macOS), `capture.js` (`grim` on Hyprland, KWin's D-Bus API through `busctl` on KDE Plasma, `maim` on X11, or ImageMagick's `import` without it; CoreGraphics' window list through JXA and `screencapture` on macOS, which needs the Screen Recording permission), `voice.js` (`spd-say`/`espeak-ng`, or `say`), `auth.js` (where Amp's installer puts the `amp` CLI) and the service in `bin/amp-wow.js` (a systemd user unit or a launchd agent). On macOS, use only tools that ship with the system: nothing to compile or install. On KDE Plasma, likewise use only what Plasma and systemd ship.
 
-Windows 10 and 11 (the native client) is new and the least tested: the link has been checked in game on one Windows 11 PC only (see "Windows notes" in docs/ARCHITECTURE.md). Its differences sit in the same owning modules: `wow.js` (Battle.net's records and the running `Wow.exe`), `capture.js` (the `windows` backend), `auth.js` (Amp's `t3.cmd`, run through `cmd.exe`), `voice.js` (no desktop voice or dictation yet) and the service (a logon task). Two modules hold what only Windows needs: `windows.js` with `windows-helper.cs` (one long-lived PowerShell helper for the game window, its pixels and the list of running programs) and `windows-service.js` (the logon task and the supervisor it runs). On Windows, use only what ships with Windows 10 and 11, with nothing to compile or install. Keep `windows-helper.cs` to C# 5, because the compiler that ships with Windows stops there. Never start a bridge while another may still be running, because two would run the same command twice. `windows-service.js` is where that is checked.
+Windows 10 and 11 (the native client) is new and the least tested: the link has been checked in game on one Windows 11 PC only (see "Windows notes" in docs/ARCHITECTURE.md). Its differences sit in the same owning modules: `wow.js` (Battle.net's records and the running `Wow.exe`), `capture.js` (the `windows` backend), `auth.js` (`amp.exe`), `voice.js` (no desktop voice or dictation yet) and the service (a logon task). Two modules hold what only Windows needs: `windows.js` with `windows-helper.cs` (one long-lived PowerShell helper for the game window, its pixels and the list of running programs) and `windows-service.js` (the logon task and the supervisor it runs). On Windows, use only what ships with Windows 10 and 11, with nothing to compile or install. Keep `windows-helper.cs` to C# 5, because the compiler that ships with Windows stops there. Never start a bridge while another may still be running, because two would run the same command twice. `windows-service.js` is where that is checked.
 
 ## Measured limits of the game client
 
@@ -30,16 +30,16 @@ These come from measurements on live Forever clients. They look like bugs or wor
 
 - The strip is encrypted and authenticated (`Crypto.lua` ↔ `bridge/src/strip-crypto.js`). Keys stay in file-local variables in `Transport.lua`. Never put them on `ns`, which is exported as the `AmpCode` global, or in SavedVariables.
 - The bridge never runs commands from an unencrypted frame, and drops frames that fail authentication.
-- The bridge's Amp session is scoped to reading and running threads. Don't widen it without a reason stated in the PR.
+- The bridge's Amp token needs only the scopes in `auth.js` (`REQUIRED_SCOPES`, `OPTIONAL_SCOPES`): reading threads, writing to them, and organizing them. Don't add one without a reason stated in the PR. The token never goes into a snapshot, a log line or the status file.
 - Never commit tokens, keys, hostnames or personal paths.
 
 ## Slot manifests
 
 Every `AmpCode_S###` folder has an identical TOC with no `## Dependencies`, and loads `Inbox.lua` through `Slot.xml` with `<Script file="Inbox.lua"></Script>`. Addon managers fingerprint folders against all of CurseForge. This layout keeps all slots on one fixed fingerprint that matches nothing, and keeps them out of WowUp's list. Any change to the slot TOC or `Slot.xml` text changes that fingerprint: check it against WowUp (a rescan should list only "Amp") before shipping.
 
-## Amp Nightly API
+## Amp's API
 
-The bridge uses Amp's own WebSocket RPC, which changes between nightlies. When a command fails with a schema error ("Missing key …"), check the running server's definitions instead of guessing. For example, `thread.unsettle` needs `reason: "user"`, and projects are created with the `projects.mutate` RPC, not `dispatchCommand`.
+The bridge uses Amp's External API (`/api/v2`). Check a request against the published spec at `https://ampcode.com/api/v2/openapi.json` instead of guessing. Only the list, read and write endpoints are stable; the ones under `/api/v2/experimental/` (snooze, archive, mark read) and the message content past `messageID`, `createdAt` and `role` can change, so `amp.js` reads them loosely. Personal access tokens can't use the live event stream, so the bridge polls; keep it to the paces in `AmpClient.nextDelay`. What the API can't do (stop, approve, change a thread's model) is listed in `CANT` in `bridge.js`, and the addon hides those controls; when Amp adds one, drop it from `CANT` and wire the verb.
 
 ## Testing
 

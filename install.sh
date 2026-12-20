@@ -7,9 +7,9 @@
 # Options (after `bash -s --` when piping): --wow "/path/to/World of Warcraft" --slots N --no-service
 #
 # Copies the bridge and addon to ~/.local/share/amp-wow, puts `amp-wow` on your
-# PATH, then runs `amp-wow install`, which installs the addon into the game, gives
-# the bridge an Amp session, starts it as a user service and walks you through the
-# first launch.
+# PATH, then runs `amp-wow install`, which installs the addon into the game, asks for
+# the Amp access token the bridge uses, starts it as a user service and walks you
+# through the first launch.
 set -euo pipefail
 
 repo="kroucher/amp-wow"

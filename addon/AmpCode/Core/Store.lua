@@ -94,7 +94,9 @@ function Store:Apply(data)
 					local levels = m.r and g.x and g.x[m.r]
 					table.insert(list, { i = p.i, s = m.s, l = m.l, p = p.n or p.i, r = type(levels) == "table" and levels or nil })
 				end
-				if p.i and type(p.c) == "table" and #p.c > 0 then byInstance[p.i] = p.c end
+				-- A provider's own list, else the group's, which every provider shares.
+				local c = type(p.c) == "table" and p.c or g.c
+				if p.i and type(c) == "table" and #c > 0 then byInstance[p.i] = c end
 			end
 			models[g.e or ""] = list
 			commands[g.e or ""] = byInstance

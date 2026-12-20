@@ -1,5 +1,6 @@
 // The bridge: watches the addon's pixel strip, keeps the game's live-update slots
-// fed with a snapshot of Amp, and runs the addon's commands against Amp.
+// fed with a snapshot of the player's Amp threads, and runs the addon's commands
+// against Amp.
 //
 // Protocol (see docs/ARCHITECTURE.md):
 //   game -> bridge   pixel frame: records split by RS, fields by US
@@ -16,28 +17,24 @@ import { createHash } from 'node:crypto';
 import { RS, US } from './codec.js';
 import { StripCapture } from './capture.js';
 import { SlotBank, replaceFile, FileInUse } from './slots.js';
-import { threadStatus, isUnread, effortOf, waitingOn, isRunning, belongsToParent } from './t3.js';
-import { Fleet } from './fleet.js';
+import { AmpClient, threadStatus, isUnread, isRunning, belongsToParent, activityLabel, runSummary } from './amp.js';
 import { threadFamily } from './family.js';
-import { tokenProvider } from './auth.js';
+import { tokenProvider, findAmpCli } from './auth.js';
 import { snoozeChoices, snoozedUntil, parseCustomSnooze, describeWhen } from './snooze.js';
 import { Voice } from './voice.js';
-import { OmarchyUsage, mergeUsage } from './usage.js';
+import { AmpUsage } from './usage.js';
 import { findWowProcess, processKey, flavorOf, FLAVORS } from './wow.js';
 import { markdownToWow, markdownToSpeech, firstLine, escapeWow } from './format.js';
 import { loadOrCreateKey, deriveKeys, open as openSealed, ENCRYPTED_VERSION } from './strip-crypto.js';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.8.0';
 export const STATE_DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local/state'), 'amp-wow');
 
-const sec = (iso) => (iso ? Math.floor(Date.parse(iso) / 1000) : undefined);
+const sec = (ms) => (Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined);
+const secOf = (iso) => (iso ? sec(Date.parse(iso)) : undefined);
 
 // A short, stable hash of one part of a snapshot. The addon reports the ones it holds
 // in its hello, and a publish leaves out a part whose hash hasn't changed since.
-// Amp keeps the status of a subagent the provider started (Claude's own) on its
-// parent's projection; the subagent's thread stays idle while it runs.
-const SUBAGENT_STATUS = { pending: 'working', running: 'working', waiting: 'waiting', failed: 'failed' };
-
 const fingerprint = (value) => createHash('sha1').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 
 // The parts a publish may leave out while the addon holds them, in the order its hello
@@ -49,164 +46,50 @@ const PARTS = [
   { field: 'fam', letter: 'f' },
 ];
 
-const ACTIVE = new Set(['working', 'input', 'plan']);
+const ACTIVE = new Set(['working', 'input']);
 const SPEECH_VERBS = new Set(['speak', 'say', 'hush']);
-const ORDER = { input: 0, plan: 1, working: 2, waiting: 3, failed: 4, open: 5, snoozed: 6, settled: 7 };
-// Busy, from the player's point of view: the agent isn't done with the thread yet.
-const BUSY = new Set(['working', 'waiting']);
+const ORDER = { input: 0, working: 1, failed: 2, open: 3, snoozed: 4, settled: 5 };
 
-export function activityLabel(projection) {
-  if (!projection) return null;
-  const runId = projection.runs?.at(-1)?.id;
-  const items = (projection.turnItems || []).filter((i) => !runId || i.runId === runId);
-  const live = items.filter((i) => i.status === 'running' || i.status === 'pending' || i.streaming);
-  const subagents = live.filter((i) => i.type === 'subagent').length;
-  if (subagents > 1) return `Working with ${subagents} subagents`;
-  if (subagents === 1) return 'Working with a subagent';
-  const last = live.at(-1);
-  if (!last) return null;
-  switch (last.type) {
-    case 'command_execution': {
-      const cmd = String(last.input || last.title || '').split('\n')[0];
-      return cmd ? `Running ${cmd.length > 40 ? cmd.slice(0, 39) + '…' : cmd}` : 'Running a command';
-    }
-    case 'file_change':
-      return `Editing ${path.basename(String(last.fileName || 'files'))}`;
-    case 'web_search':
-      return 'Searching the web';
-    case 'reasoning':
-      return 'Thinking';
-    case 'assistant_message':
-      return 'Writing a reply';
-    case 'dynamic_tool':
-      return last.toolName ? `Using ${last.toolName}` : 'Using a tool';
-    default:
-      return null;
-  }
-}
+// What Amp's API can't do yet, so the game hides or explains those controls instead
+// of offering buttons that fail: stop a run, change a thread's model after it started,
+// approve a tool call, start a thread in a worktree (orbs start from a fresh checkout).
+const CANT = { stop: true, model: true, approve: true, worktree: true };
 
-function lastAssistantText(projection) {
-  const msgs = (projection?.messages || []).filter((m) => m.role === 'assistant' && m.text);
-  return msgs.at(-1)?.text || null;
-}
-
-export function pendingRequest(projection) {
-  const req = (projection?.runtimeRequests || []).find((r) => r.status === 'pending');
-  if (!req) return null;
-  const items = projection.turnItems || [];
-  if (req.kind === 'user_input') {
-    const item = items.find((i) => i.type === 'user_input_request' && i.requestId === req.id);
+// The question or approval the agent waits on, for the game.
+export function pendingRequest(transcript) {
+  const p = transcript?.pending;
+  if (!p) return null;
+  if (p.kind === 'question') {
     return {
-      id: req.id,
+      id: p.id,
       kind: 'question',
-      questions: (item?.questions || []).map((q) => ({
+      questions: p.questions.map((q) => ({
         id: q.id,
-        h: escapeWow(q.header),
+        h: '',
         q: escapeWow(q.question),
-        multi: q.multiSelect || undefined,
-        custom: q.allowCustomAnswer || undefined,
-        opts: (q.options || []).map((o) => ({ l: escapeWow(o.label), d: escapeWow(o.description), v: o.value ?? o.label })),
+        custom: q.custom || undefined,
+        opts: q.options.map((o) => ({ l: escapeWow(o.label), d: o.description ? escapeWow(o.description) : undefined, v: o.label })),
       })),
     };
   }
-  const item = [...items].reverse().find((i) => i.nodeId === req.nodeId && i.type !== 'reasoning');
-  let detail = '';
-  let files;
-  if (item?.type === 'file_change') {
-    const changes = Array.isArray(item.changes) && item.changes.length ? item.changes : [item];
-    files = changes.slice(0, 8).map((c) => ({
-      f: escapeWow(path.basename(String(c.fileName || c.path || item.fileName || 'file'))),
-      a: c.additions ?? undefined,
-      d: c.deletions ?? undefined,
-    }));
-    detail = item.fileName || '';
-  } else if (item?.type === 'command_execution') {
-    detail = item.input || item.title || '';
-  } else if (item) {
-    detail = [item.toolName || item.title, item.input && typeof item.input !== 'string' ? JSON.stringify(item.input) : item.input]
-      .filter(Boolean)
-      .join(': ');
-  }
-  const labels = {
-    command: 'Run a command',
-    'file-read': 'Read a file',
-    'file-change': 'Change files',
-    'mcp-elicitation': 'Answer a tool request',
-    permission: 'Grant a permission',
-    dynamic_tool_call: 'Use a tool',
-    auth_refresh: 'Sign in again',
-  };
-  return {
-    id: req.id,
-    kind: 'approval',
-    what: labels[req.kind] || req.kind,
-    detail: escapeWow(String(detail).slice(0, 1200)),
-    files,
-    always: req.kind === 'command' || undefined,
-  };
+  // Approved in the Amp app (`ext`): the API can't approve a tool call.
+  return { id: p.id, kind: 'approval', what: p.what, detail: escapeWow(String(p.detail).slice(0, 1200)), ext: true };
 }
 
-// "Last run: 12 commands · edited 3 files (a.lua, b.lua, +1) · 1 subagent · 4m 12s"
-export function runSummary(projection, now = Date.now()) {
-  const run = projection?.runs?.at(-1);
-  if (!run) return null;
-  const items = (projection.turnItems || []).filter((i) => i.runId === run.id);
-  const count = (type) => items.filter((i) => i.type === type).length;
-  const commands = count('command_execution');
-  const files = [...new Set(items.filter((i) => i.type === 'file_change').map((i) => path.basename(String(i.fileName || ''))))].filter(Boolean);
-  const searches = count('web_search');
-  const subagents = count('subagent');
-  const tools = count('dynamic_tool');
-  const parts = [];
-  if (commands) parts.push(`${commands} command${commands === 1 ? '' : 's'}`);
-  if (files.length) {
-    const shown = files.slice(0, 3).join(', ') + (files.length > 3 ? `, +${files.length - 3}` : '');
-    parts.push(`edited ${files.length} file${files.length === 1 ? '' : 's'} (${shown})`);
-  }
-  if (searches) parts.push(`${searches} web search${searches === 1 ? '' : 'es'}`);
-  if (subagents) parts.push(`${subagents} subagent${subagents === 1 ? '' : 's'}`);
-  if (tools) parts.push(`${tools} tool call${tools === 1 ? '' : 's'}`);
-  const start = Date.parse(run.startedAt || run.requestedAt || '');
-  const end = run.completedAt ? Date.parse(run.completedAt) : now;
-  if (start && end > start) {
-    const sec = Math.round((end - start) / 1000);
-    parts.push(sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s`);
-  }
-  if (!parts.length) return null;
-  return `${run.completedAt ? 'Last run' : 'This run so far'}: ${parts.join(' · ')}`;
+function lastAssistantText(transcript) {
+  return transcript?.messages.findLast((m) => m.role === 'assistant')?.text || null;
 }
 
-// Amp queues some user messages for the agent itself: a notification, such as
-// a watched pull request changing, or a delegated task's result. Nobody typed
-// those, and Amp leaves them out of its own queued count the same way.
-function isT3Notice(m) {
-  return m.role === 'user' && (m.notification !== undefined || m.delegatedCompletion !== undefined);
-}
-
-// Follow-ups the player sent that wait behind the run going on. Amp queues
-// its own messages the same way, and those are not the player's to count.
-function queuedFollowUps(p) {
-  const notices = new Set((p.messages || []).filter(isT3Notice).map((m) => m.id));
-  return (p.runs || []).filter((r) => r.status === 'queued' && !notices.has(r.userMessageId)).length;
-}
-
-export function proposedPlan(projection) {
-  const plan = [...(projection?.turnItems || [])].reverse().find((i) => i.type === 'proposed_plan' && i.markdown);
-  return plan ? plan.markdown : null;
-}
-
-function threadRow(t, s, proj, kids = 0) {
+function threadRow(t, s, tr) {
   let label;
-  if (s === 'working') label = activityLabel(proj) || (t.status === 'queued' ? 'Queued' : 'Working');
-  else if (s === 'input') label = t.pendingRuntimeRequest?.kind === 'user_input' ? 'Needs your answer' : 'Needs your approval';
-  else if (s === 'waiting') label = waitingOn(t) || `Waiting on ${kids} subagent${kids === 1 ? '' : 's'}`;
-  else if (s === 'plan') label = 'Plan ready';
-  else if (s === 'failed') label = t.lastError ? `Failed: ${String(t.lastError).slice(0, 60)}` : 'Failed';
+  if (s === 'working') label = activityLabel(tr) || 'Working';
+  else if (s === 'input') label = t.asking ? 'Needs your answer' : 'Needs your approval';
+  else if (s === 'failed') label = 'Stopped on an error';
   else if (s === 'snoozed') label = 'Snoozed';
-  else if (s === 'settled') label = 'Settled';
-  else label = t.status === 'interrupted' ? 'Stopped' : 'Finished';
+  else if (s === 'settled') label = t.settled ? 'Settled' : 'Inactive';
+  else label = (tr?.status && !isRunning(t)) ? tr.status : 'Finished';
   const running = isRunning(t);
-  const last = proj ? lastAssistantText(proj) : t.latestVisibleMessage?.role === 'assistant' ? t.latestVisibleMessage.text : null;
+  const last = tr && !running && !ACTIVE.has(s) && s !== 'settled' && s !== 'snoozed' ? lastAssistantText(tr) : null;
   return {
     id: t.id,
     title: escapeWow(t.title || 'Untitled'),
@@ -215,68 +98,47 @@ function threadRow(t, s, proj, kids = 0) {
     l: escapeWow(label),
     // A running thread's update time changes with every tool call but isn't shown
     // (the game shows elapsed time), so leave it out to avoid pointless publishes.
-    u: running ? undefined : sec(t.updatedAt),
-    // Waiting between runs counts from when the last run ended, as in Amp's sidebar.
-    st: s === 'waiting' && !running ? sec(t.latestRunCompletedAt) : sec(t.activityRunStartedAt || t.latestRunStartedAt),
+    u: running ? undefined : secOf(t.updatedAt),
+    // When the turn started: the agent state's time, as it last changed.
+    st: running || s === 'input' ? secOf(tr?.turnStart || t.stateAt) : undefined,
     un: s !== 'settled' && s !== 'snoozed' && isUnread(t) ? true : undefined,
-    // When a snoozed thread comes back.
-    w: s === 'snoozed' ? sec(t.snoozedUntil) : undefined,
-    br: t.branch ? escapeWow(t.branch) : undefined,
-    m: t.modelSelection?.model,
-    mi: t.modelSelection?.instanceId,
-    re: effortOf(t.modelSelection),
-    env: t._env && !t._env.local ? escapeWow(t._env.label) : undefined,
-    last: last && !running && ACTIVE.has(s) === false && s !== 'settled' && s !== 'snoozed' ? escapeWow(firstLine(last, 160)) : undefined,
-    // Still running while it waits (on its subagent, say): the player can stop or steer it.
-    run: s === 'waiting' && running ? true : undefined,
+    // When a snoozed thread comes back (none for one that waits to be needed or woken).
+    w: s === 'snoozed' && t.snoozedUntil !== Infinity ? sec(t.snoozedUntil) : undefined,
+    env: t.env ? escapeWow(t.env) : undefined,
+    last: last ? escapeWow(firstLine(last, 160)) : undefined,
   };
 }
 
-// How the game names a model: instance and slug, joined by a tab (neither contains one).
-export function modelKey(instanceId, model) {
-  return `${instanceId}\t${model}`;
-}
-
-// A description on one line, cut to fit a row of the game's suggestion list.
 function oneLine(text, max = 70) {
   const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
   const chars = Array.from(flat);
   return chars.length > max ? chars.slice(0, max - 1).join('').trimEnd() + '…' : flat;
 }
 
-// What the game suggests when the player types "/" or "$" in the message box, as Amp
-// Code's own composer inserts it: each slash command as "/name", then each skill as
-// "$name". A skill that is also a slash command (Claude lists its skills as both) is
-// offered once, as the command. Disabled skills and those the player can't invoke
-// are left out.
-// The most suggestions sent per provider, and the longest description: the list rides
-// in every snapshot until the addon has it, so it's kept to a few KB.
 const MAX_COMMANDS = 200;
 const MAX_DESCRIPTION = 60;
 
-export function commandList(provider) {
+// What the game suggests when the player types "$" in the message box: the skills Amp
+// offers, each once, in its order. Amp loads a skill when a message names it, so "$name"
+// anywhere in a message works.
+export function commandList(skills) {
   const out = [];
   const seen = new Set();
-  const add = (prefix, name, description) => {
-    name = typeof name === 'string' ? name.trim() : '';
-    // A skill can be a slash command too: it's offered under both, as in Amp, since
-    // only `$name` runs it anywhere in a message. `/usage-limits` opens a panel in Amp
-    // Code; sent from the game it would only reach the agent as text.
-    const key = prefix + name.toLowerCase();
-    if (!name || /\s/.test(name) || seen.has(key) || out.length >= MAX_COMMANDS) return;
-    if (prefix === '/' && name === 'usage-limits') return;
-    seen.add(key);
-    const entry = { t: escapeWow(prefix + name) };
-    const d = oneLine(description, MAX_DESCRIPTION);
+  for (const s of skills || []) {
+    const name = typeof s?.name === 'string' ? s.name.trim() : '';
+    if (!name || /\s/.test(name) || seen.has(name.toLowerCase()) || out.length >= MAX_COMMANDS) continue;
+    seen.add(name.toLowerCase());
+    const entry = { t: escapeWow('$' + name) };
+    const d = oneLine(s.description, MAX_DESCRIPTION);
     if (d) entry.d = escapeWow(d);
     out.push(entry);
-  };
-  for (const c of provider?.slashCommands || []) add('/', c?.name, c?.description);
-  for (const s of provider?.skills || []) {
-    if (!s || s.enabled === false || s.userInvocable === false) continue;
-    add('$', s.name, s.shortDescription || s.description);
   }
   return out;
+}
+
+// How the game names a model: provider and model id, joined by a tab (neither contains one).
+export function modelKey(instanceId, model) {
+  return `${instanceId}\t${model}`;
 }
 
 export function parseFrame(payload) {
@@ -308,17 +170,10 @@ export function parseFrame(payload) {
   return out;
 }
 
-// Amp's schema errors ("Missing key\n  at [\"reason\"]") mean this bridge and
-// the Amp server disagree about a request; say that, not the raw validator text.
+// The first line of an error, short enough for the game's error line.
 export function friendlyError(message) {
-  const text = String(message || 'failed');
-  if (/Missing key|Expected .*(Literal|Struct|Union)|is unexpected|Unexpected key/.test(text)) {
-    const field = /at \[\"?([^\]"]+)/.exec(text)?.[1];
-    return `Amp didn't accept that request${field ? ` (it wants "${field}")` : ''}. Update amp-wow to match your Amp version.`;
-  }
-  return text.split('\n')[0].slice(0, 200);
+  return String(message || 'failed').split('\n')[0].slice(0, 200);
 }
-
 export class Bridge {
   constructor({ addonsDir, config = {}, log = console.log, stateDir = STATE_DIR }) {
     this.addonsDir = addonsDir;
@@ -335,14 +190,14 @@ export class Bridge {
     const installed = this.bank.installedSlotCount();
     if (installed > 0) this.bank.slots = installed;
     this.capture = new StripCapture({ log: this.log, backend: config.capture?.backend || 'auto', region: config.capture?.region || null });
-    this.tokens = tokenProvider({ log: this.log });
-    // Every Amp machine we show: this one, plus any added with `amp-wow env add`.
-    this.t3 = new Fleet({ localTokens: this.tokens, environments: config.environments || [], log: this.log });
     this.voice = new Voice({ ttsCommand: config.tts?.command || null, rate: config.tts?.rate || 0, log: this.log, onSpeaking: () => this.onSpeaking() });
     this.stateDir = stateDir;
     this.stateFile = path.join(stateDir, 'state.json');
     this.statusFile = path.join(stateDir, 'status.json');
     this.persist = this.loadState();
+    // Every thread the player's account has, on any machine: Amp lists them all.
+    this.cli = config.ampCli || findAmpCli();
+    this.amp = new AmpClient({ tokenProvider: tokenProvider(), baseUrl: config.ampUrl || process.env.AMP_URL || undefined, log: this.log, marks: this.persist.marks, cli: this.cli });
     // Keys for the encrypted strip; the addon gets them in every snapshot.
     this.stripKeys = deriveKeys(loadOrCreateKey(stateDir));
     this.rejected = { forged: 0, plainCommands: 0, loggedAt: 0 };
@@ -350,7 +205,7 @@ export class Bridge {
     this.proc = null;
     this.views = new Map(); // threadId -> { projection, fetchedAt, inflight, again }
     this.results = [];
-    this.omarchyUsage = new OmarchyUsage({ log: this.log, onChange: () => this.markDirty('minor') });
+    this.usage = new AmpUsage({ cli: this.cli, log: this.log, onChange: () => this.markDirty('minor') });
     this.shots = new Map(); // thread key (or 'new') -> screenshots waiting for the next message
     this.lastPublishAt = 0;
     this.lastGen = this.persist.gen || 0;
@@ -394,28 +249,39 @@ export class Bridge {
     }
     const v = this.voice.describe();
     this.log(`speech: ${v.tts || 'none'}; dictation: ${v.dictation || 'none'}; capture: ${this.capture.resolveBackend()}`);
-    this.t3.on('state', (s, e) => {
-      this.log(`Amp: ${s}${e ? ` (${e})` : ''}`);
-      this.omarchyUsage.refresh(this.usageInstances());
-      this.markDirty('important');
-    });
-    this.t3.on('change', (ev) => this.onT3Change(ev));
-    this.t3.on('config', () => {
-      // The providers (and so the usage records to read) are only known once this
-      // arrives; the 60 s timer alone would leave the Usage tab empty for a minute.
-      this.omarchyUsage.refresh(this.usageInstances());
-      this.markDirty('minor');
-    });
-    this.t3.start();
+    this.log(`Amp: ${this.amp.baseUrl}; amp CLI: ${this.cli || 'not found (no model list or usage)'}`);
+    this.wireAmp();
+    this.amp.setPace('idle');
+    this.amp.start();
     await this.checkProcess();
     if (this.stopped) return; // stopped while the first process check ran
     this.procTimer = setInterval(() => this.checkProcess(), 4000);
     this.statusTimer = setInterval(() => this.writeStatus(), 3000);
-    // Pick up new Omarchy usage records (the shell's Agents panel refreshes them).
-    this.omarchyUsage.refresh(this.usageInstances());
-    this.usageTimer = setInterval(() => this.omarchyUsage.refresh(this.usageInstances()), 60000);
+    this.usage.refresh(true);
+    this.usageTimer = setInterval(() => this.proc && this.usage.refresh(), 60000);
     this.capture.prepare();
     this.captureLoop();
+  }
+
+  wireAmp() {
+    this.amp.on('state', (s, e) => {
+      this.log(`Amp: ${s}${e ? ` (${e})` : ''}`);
+      this.markDirty('important');
+    });
+    this.amp.on('change', (ev) => this.onAmpChange(ev));
+    // The model list arrived or changed.
+    this.amp.on('config', () => this.markDirty('minor'));
+    // Snoozes and settling the API doesn't keep: saved with the bridge's state.
+    this.amp.on('marks', (marks) => {
+      this.persist.marks = marks;
+      this.saveState();
+    });
+  }
+
+  // Poll Amp as fast as the player needs: quickly while the window is open, slowly
+  // while the game runs with it closed, and rarely without a game.
+  updatePace() {
+    this.amp.setPace(!this.proc ? 'idle' : this.client?.flags.includes('o') ? 'fast' : 'normal');
   }
 
   stop() {
@@ -425,7 +291,7 @@ export class Bridge {
     clearInterval(this.usageTimer);
     clearTimeout(this.publishTimer);
     clearTimeout(this.wakeTimer);
-    this.t3.stop();
+    this.amp.stop();
     this.voice.hush();
     this.saveStateNow();
   }
@@ -444,6 +310,7 @@ export class Bridge {
     const key = processKey(proc);
     const was = this.proc;
     this.proc = proc;
+    this.updatePace();
     if (key && key !== this.persist.processKey) {
       // A new client process: its sound cache is empty, so every signal file is
       // reusable. Reset them and start counting again.
@@ -533,6 +400,7 @@ export class Bridge {
       const wasQuiet = c.flags.includes('q');
       const opened = !c.flags.includes('o') && hello.flags.includes('o');
       c.flags = hello.flags;
+      this.updatePace();
       // A reading that ended while the window was closed: its speaker is still red.
       this.markDirty(opened && this.sentSpeaking && !this.voice.speaking ? 'important' : 'minor');
       // Out of combat / a quiet instance: read the held announcement now.
@@ -600,8 +468,8 @@ export class Bridge {
     try {
       switch (cmd.verb) {
         case 'send': {
-          const attachments = await this.takeShots(a0, a0);
-          await this.t3.sendMessage(a0, a1, a2 || 'auto', attachments);
+          const attachments = await this.takeShots(a0);
+          await this.amp.sendMessage(a0, a1, a2 || 'auto', attachments);
           msg = attachments.length ? `Sent with ${attachments.length} screenshot${attachments.length === 1 ? '' : 's'}` : 'Sent';
           break;
         }
@@ -619,64 +487,60 @@ export class Bridge {
           ok = null;
           break;
         case 'new': {
-          // new <project> <text> [<instanceId> <model> [<effort>]] [<worktree>]; the model
-          // is empty when only the reasoning level was picked, and worktree is "1" when
-          // the thread should start in its own git worktree.
-          const attachments = await this.takeShots('new', a0);
-          const [, , instanceId, model, effort, worktree] = cmd.args;
+          // new <project> <text> [<provider> <model> [<effort>]] [<worktree>]; the model
+          // is empty when only the reasoning level was picked. Amp starts the thread in
+          // an orb for the project, from a fresh checkout, so a worktree adds nothing.
+          const attachments = await this.takeShots('new');
+          const [, , instanceId, model, effort] = cmd.args;
           const opts = {};
           if (instanceId && model) opts.model = { instanceId, model };
           if (effort) opts.effort = effort;
-          if (worktree === '1') opts.worktree = true;
-          const res = await this.t3.launchThread(a0, a1, attachments, opts);
-          msg = 'Thread started';
+          const res = await this.amp.launchThread(a0, a1, attachments, opts);
+          msg = 'Thread started in an orb';
           if (res?.threadId) this.results.push({ id: cmd.id, ok: true, open: res.threadId });
           break;
         }
         case 'model':
-          // model <thread> <instanceId> <model> [<effort>]
-          await this.t3.setModel(a0, a1, a2, cmd.args[3] || undefined);
-          msg = 'Model changed';
+          this.amp.setModel();
           break;
         case 'stop':
-          await this.t3.interrupt(a0);
-          msg = 'Stopped';
+          this.amp.interrupt();
           break;
         case 'settle':
-          await this.t3.settle(a0);
+          await this.amp.settle(a0);
           break;
         case 'unsettle':
-          await this.t3.unsettle(a0);
+          await this.amp.unsettle(a0);
           break;
         case 'snooze': {
-          // a1 names one of Amp's snooze presets; the time is worked out here, on the
+          // a1 names one of the snooze presets; the time is worked out here, on the
           // desktop's clock, at the moment the player picked it.
           if (a1 === 'custom') {
             // A time the player typed, read on the desktop's clock.
             const until = parseCustomSnooze(a2);
             if (!until) throw new Error("Couldn't read that as a time ahead. Try 45m, 3h, 5pm or tomorrow 9am.");
-            await this.t3.snooze(a0, until);
+            await this.amp.snooze(a0, { until });
             msg = `Snoozed until ${describeWhen(until)}`;
             break;
           }
           const choice = snoozeChoices(this.snoozePresets()).find((c) => c.id === a1);
           if (!choice) throw new Error('That snooze time has passed. Pick another.');
-          await this.t3.snooze(a0, choice.until);
-          msg = `Snoozed: ${choice.label.toLowerCase()}`;
+          await this.amp.snooze(a0, choice.until ? { until: choice.until } : { kind: choice.kind });
+          msg = `Snoozed: ${choice.label.charAt(0).toLowerCase() + choice.label.slice(1)}`;
           break;
         }
         case 'unsnooze':
-          await this.t3.unsnooze(a0);
+          await this.amp.unsnooze(a0);
           break;
         case 'archive':
-          await this.t3.archive(a0);
+          await this.amp.archive(a0);
           break;
         case 'read':
-          await this.t3.visit(a0);
+          await this.amp.visit(a0);
           ok = null; // silent
           break;
         case 'approve':
-          await this.t3.respondApproval(a0, a1, a2 || 'accept');
+          this.amp.respondApproval();
           break;
         case 'answer': {
           const answers = {};
@@ -686,7 +550,7 @@ export class Bridge {
             if (answers[qid] === undefined) answers[qid] = value;
             else answers[qid] = [].concat(answers[qid], value);
           }
-          await this.t3.respondAnswers(a0, a1, answers);
+          await this.amp.respondAnswers(a0, a1, answers);
           break;
         }
         case 'speak': {
@@ -779,25 +643,22 @@ export class Bridge {
       });
   }
 
-  // Upload the screenshots held for `key` to the machine that owns `routeKey`.
-  async takeShots(key, routeKey) {
+  // Upload the screenshots held for `key` and return them as message attachments.
+  async takeShots(key) {
     const list = this.shots.get(key);
     if (!list?.length) return [];
     this.shots.delete(key);
     const out = [];
-    for (const img of list) out.push(await this.t3.uploadImage(routeKey, img.data, img.name, img.mime));
+    for (const img of list) out.push(await this.amp.uploadImage(img.data, img.name, img.mime));
     return out;
   }
 
   async speechFor(threadId, which) {
-    const t = this.t3.threads.get(threadId);
-    const proj = await this.projection(threadId);
-    let text = lastAssistantText(proj);
-    if (which === 'plan') {
-      text = proposedPlan(proj);
-    } else if (which && which !== 'last') {
-      const msgs = (proj?.messages || []).filter((m) => m.text);
-      const m = msgs[Number(which) - 1];
+    const t = this.amp.threads.get(threadId);
+    const tr = await this.transcript(threadId);
+    let text = lastAssistantText(tr);
+    if (which && which !== 'last') {
+      const m = tr?.messages[Number(which) - 1];
       if (m) text = m.text;
     }
     if (!text) return null;
@@ -807,17 +668,17 @@ export class Bridge {
   // ---------------------------------------------------------------------------
   // Thread detail
 
-  async projection(threadId) {
+  async transcript(threadId) {
     const v = this.views.get(threadId);
-    if (v?.projection && Date.now() - v.fetchedAt < 1500) return v.projection;
+    if (v?.transcript && Date.now() - v.fetchedAt < 1500) return v.transcript;
     await this.refreshView(threadId, true);
-    return this.views.get(threadId)?.projection;
+    return this.views.get(threadId)?.transcript;
   }
 
   refreshView(threadId, force = false) {
     let v = this.views.get(threadId);
     if (!v) {
-      v = { projection: null, fetchedAt: 0, inflight: null, again: false };
+      v = { transcript: null, fetchedAt: 0, inflight: null, again: false };
       this.views.set(threadId, v);
     }
     const minGap = threadId === this.client?.view ? 1200 : 5000;
@@ -827,26 +688,20 @@ export class Bridge {
     }
     const wait = force ? 0 : Math.max(0, minGap - (Date.now() - v.fetchedAt));
     v.inflight = new Promise((r) => setTimeout(r, wait))
-      .then(() => this.t3.threadProjection(threadId))
-      .then((p) => {
-        const prevLabel = activityLabel(v.projection);
+      .then(() => this.amp.threadProjection(threadId))
+      .then((tr) => {
+        const prevLabel = activityLabel(v.transcript);
         const prevContent = v.contentKey;
-        v.projection = p;
+        v.transcript = tr;
         v.fetchedAt = Date.now();
-        // Messages, questions and plans are worth a quick update; a new activity
-        // label alone ("Thinking" -> "Running ls") can wait for the slower pace.
-        const msgs = p.messages || [];
-        const last = msgs.at(-1);
-        v.contentKey = [msgs.length, last?.text?.length, last?.updatedAt, pendingRequest(p)?.id, proposedPlan(p)?.length, (p.runs || []).filter((r) => r.status === 'queued').length].join('|');
-        const prevSubs = v.subs;
-        v.subs = (p.subagents || []).map((a) => a.status).join();
+        // Messages and questions are worth a quick update; a new activity label alone
+        // ("Thinking" -> "Running ls") can wait for the slower pace.
+        const last = tr.messages.at(-1);
+        v.contentKey = [tr.messages.length, last?.text?.length, last?.streaming, tr.pending?.id].join('|');
         if (threadId === this.client?.view) this.markDirty(v.contentKey !== prevContent ? 'view' : 'minor');
-        else if (activityLabel(p) !== prevLabel || v.subs !== prevSubs) this.markDirty('minor');
-        // An open subagent's status lives on its parent, so keep the parent loaded too.
-        const up = this.t3.threads.get(threadId)?._from;
-        if (threadId === this.client?.view && up?.kind === 'sub' && up.key) this.refreshView(up.key);
+        else if (activityLabel(tr) !== prevLabel) this.markDirty('minor');
       })
-      .catch((err) => this.log(`thread ${threadId.slice(0, 8)}: ${err.message}`))
+      .catch((err) => this.log(`thread ${threadId.slice(0, 10)}: ${err.message}`))
       .finally(() => {
         v.inflight = null;
         if (v.again) {
@@ -863,37 +718,28 @@ export class Bridge {
     return v.inflight;
   }
 
-  // How many of a thread's child threads still run (lineage ids carry the machine prefix).
-  busyKids(t) {
-    let n = 0;
-    for (const k of this.t3.threads.values()) {
-      if (k.lineage?.parentThreadId === t.id && belongsToParent(k) && (isRunning(k) || waitingOn(k))) n++;
-    }
-    return n;
-  }
-
-  onT3Change(ev) {
+  onAmpChange(ev) {
     if (ev.kind === 'thread') {
       const t = ev.thread;
       const status = this.statusOf(t);
       const before = ev.prev ? this.statusOf(ev.prev) : this.prevStatus.get(t.id);
       this.prevStatus.set(t.id, status);
-      // The open thread, or the parent an open subagent takes its status from.
-      if (t.id === this.client?.view || t.id === this.t3.threads.get(this.client?.view)?._from?.key) this.refreshView(t.id);
-      else if (ACTIVE.has(status)) this.refreshView(t.id);
+      // The open thread and every busy one keep their transcripts fresh; a thread that
+      // just stopped is read once more, for its last reply or the question it asked.
+      if (t.id === this.client?.view || ACTIVE.has(status) || before !== status) this.refreshView(t.id);
       if (before !== status) {
         this.markDirty('important');
-        if (this.underParent(t)) return; // no announcements for subagent threads
+        if (this.underParent(t)) return; // no announcements for sub-threads
         // A snoozed thread stays quiet: the player asked not to hear about it yet.
         if (status === 'snoozed') return;
-        if (BUSY.has(before) && !BUSY.has(status)) this.announce(t, status);
+        if (before === 'working' && status !== 'working' && status !== 'input') this.announce(t, status);
         else if (status === 'input' && before !== 'input') this.announce(t, status);
       } else {
         this.markDirty('minor');
       }
     } else {
       if (ev.kind === 'snapshot') {
-        for (const t of this.t3.threads.values()) {
+        for (const t of this.amp.threads.values()) {
           this.prevStatus.set(t.id, this.statusOf(t));
           if (ACTIVE.has(threadStatus(t))) this.refreshView(t.id);
         }
@@ -910,93 +756,88 @@ export class Bridge {
       return;
     }
     try {
+      const tr = await this.transcript(thread.id);
       if (status === 'input') {
-        const proj = await this.projection(thread.id);
-        const p = pendingRequest(proj);
+        const p = pendingRequest(tr);
         const q = p?.kind === 'question' ? p.questions[0]?.q : p?.what;
         this.voice.speak(`${thread.title} needs your input. ${q ? markdownToSpeech(q.replace(/\|\|/g, '|')) : ''}`);
       } else {
-        const proj = await this.projection(thread.id);
-        const text = lastAssistantText(proj);
-        this.voice.speak(`${thread.title} ${status === 'failed' ? 'failed' : 'finished'}. ${text ? markdownToSpeech(text, { maxChars: 600 }) : ''}`);
+        const text = lastAssistantText(tr);
+        this.voice.speak(`${thread.title} ${status === 'failed' ? 'stopped on an error' : 'finished'}. ${text ? markdownToSpeech(text, { maxChars: 600 }) : ''}`);
       }
     } catch (err) {
       this.log(`announce: ${err.message}`);
     }
   }
 
-  usageInstances() {
-    return (this.t3.config?.providers || []).filter((p) => p.enabled).map((p) => p.instanceId);
-  }
-
   // ---------------------------------------------------------------------------
   // Snapshot
 
   snoozePresets() {
-    return this.t3.config?.settings?.snoozePresets;
+    return this.config.snoozePresets;
   }
 
-  // A snooze ends by the clock, with or without an event from Amp, so wake up then
-  // and publish the thread back into the Open list.
+  // A snooze ends by the clock, and a thread goes inactive by the clock, with or
+  // without a change from Amp, so wake up then and publish the thread's new place.
   scheduleWake() {
     clearTimeout(this.wakeTimer);
     if (this.stopped) return;
     const now = Date.now();
     let next = 0;
-    for (const t of this.t3.threads.values()) {
+    for (const t of this.amp.threads.values()) {
       const until = snoozedUntil(t, now);
-      if (until && (!next || until < next)) next = until;
+      if (until && until !== Infinity && (!next || until < next)) next = until;
     }
     if (!next) return;
-    this.wakeTimer = setTimeout(() => this.markDirty('important'), Math.min(next - now + 1000, 0x7fffffff));
+    this.wakeTimer = setTimeout(() => {
+      this.amp.rebuild();
+      this.markDirty('important');
+    }, Math.min(next - now + 1000, 0x7fffffff));
     this.wakeTimer.unref?.();
   }
 
   buildSnapshot() {
-    const t3 = this.t3;
+    const amp = this.amp;
     this.scheduleWake();
     const projects = [];
     const usedProjects = new Set();
-    let threads = [...t3.threads.values()]
+    let threads = [...amp.threads.values()]
       .map((t) => ({ t, s: this.statusOf(t) }))
-      // Subagent threads only while they're busy, like Amp's own sidebar.
-      .filter(({ t, s }) => s !== 'archived' && (!this.underParent(t) || ACTIVE.has(s) || s === 'waiting'));
-    threads.sort((a, b) => ORDER[a.s] - ORDER[b.s] || Date.parse(b.t.updatedAt) - Date.parse(a.t.updatedAt));
+      // Sub-threads only while they're busy, like Amp's own sidebar.
+      .filter(({ t, s }) => s !== 'archived' && (!this.underParent(t) || ACTIVE.has(s)));
+    // Pinned threads first in their group, as Amp's sidebar keeps them on top.
+    threads.sort((a, b) => ORDER[a.s] - ORDER[b.s] || (b.t.pinned ? 1 : 0) - (a.t.pinned ? 1 : 0) || Date.parse(b.t.updatedAt) - Date.parse(a.t.updatedAt));
     let settled = 0;
     threads = threads.filter(({ s }) => s !== 'settled' || ++settled <= 30).slice(0, 90);
     const listed = new Set(threads.map(({ t }) => t.id));
     const list = threads.map(({ t, s }) => {
       usedProjects.add(t.projectId);
-      const row = threadRow(t, s, this.views.get(t.id)?.projection, this.busyKids(t));
-      // Only let the game hide work the player can still open through its parent.
+      const row = threadRow(t, s, this.views.get(t.id)?.transcript);
+      // Only let the game hide work the player can still open through its main thread.
       if (this.underParent(t) && listed.has(t._from?.key)) row.sa = true;
       return row;
     });
-    for (const p of t3.projects.values()) {
-      if (p.archivedAt) continue;
-      const remote = p._env && !p._env.local ? p._env.label : null;
-      const name = p.title || p.repositoryIdentity?.displayName || 'Project';
-      const dm = t3.defaultModelFor(p.id);
+    const dm = amp.defaultModel();
+    for (const p of amp.projects.values()) {
       projects.push({
         id: p.id,
-        name: escapeWow(remote ? `${name} · ${remote}` : name),
-        env: remote ? escapeWow(remote) : undefined,
+        name: escapeWow(p.name),
         act: usedProjects.has(p.id) || undefined,
         // The model a new thread here gets unless the player picks one.
-        dm: dm?.instanceId && dm.model ? modelKey(dm.instanceId, dm.model) : undefined,
-        de: effortOf(dm),
+        dm: dm ? modelKey(dm.instanceId, dm.model) : undefined,
+        de: dm?.effort,
       });
     }
-    projects.sort((a, b) => (b.act ? 1 : 0) - (a.act ? 1 : 0) || a.name.localeCompare(b.name));
+    projects.sort((a, b) => (b.act ? 1 : 0) - (a.act ? 1 : 0) || (a.id === 'none') - (b.id === 'none') || a.name.localeCompare(b.name));
 
     let view;
     const viewId = this.client?.view;
     if (viewId) {
       const v = this.views.get(viewId);
-      const t = t3.threads.get(viewId);
-      if (v?.projection) {
-        const p = v.projection;
-        const msgs = (p.messages || []).filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text?.trim() && !isT3Notice(m));
+      const t = amp.threads.get(viewId);
+      if (v?.transcript) {
+        const tr = v.transcript;
+        const msgs = tr.messages.filter((m) => m.text?.trim());
         let budget = 60000;
         const out = [];
         for (let i = msgs.length - 1; i >= 0 && out.length < 40; i--) {
@@ -1004,21 +845,18 @@ export class Bridge {
           const text = markdownToWow(m.text, { maxChars: m.role === 'assistant' ? 4000 : 1500 });
           budget -= text.length;
           if (budget < 0 && out.length > 0) break;
-          out.unshift({ r: m.role === 'user' ? 'u' : 'a', t: text, at: sec(m.createdAt), live: m.streaming || undefined, n: i + 1 });
+          out.unshift({ r: m.role === 'user' ? 'u' : 'a', t: text, at: secOf(m.createdAt), live: m.streaming || undefined, n: i + 1 });
         }
-        // Each of these walks the whole turn, so ask once.
-        const plan = t && threadStatus(t) === 'plan' ? proposedPlan(p) : null;
-        const sum = runSummary(p);
+        const s = t ? this.statusOf(t) : null;
+        const sum = runSummary(tr, { working: s === 'working' });
         view = {
           id: viewId,
           msgs: out,
           more: msgs.length > out.length || undefined,
-          pending: pendingRequest(p) || undefined,
-          act: t && threadStatus(t) === 'working' ? escapeWow(activityLabel(p) || 'Working') : undefined,
-          err: t?.lastError ? escapeWow(String(t.lastError).slice(0, 300)) : undefined,
-          plan: plan ? markdownToWow(plan, { maxChars: 6000 }) : undefined,
+          pending: pendingRequest(tr) || undefined,
+          act: s === 'working' ? escapeWow(activityLabel(tr) || 'Working') : undefined,
+          err: s === 'failed' ? escapeWow(String(tr.error || 'The turn stopped on an error. Amp may retry it on its own.').slice(0, 300)) : undefined,
           sum: sum ? escapeWow(sum) : undefined,
-          queued: queuedFollowUps(p) || undefined,
           shots: this.shots.get(viewId)?.length || undefined,
         };
       } else {
@@ -1029,31 +867,26 @@ export class Bridge {
 
     const voice = this.voice.describe();
     const models = this.modelsSection();
-
-    const usage = [];
-    const enabled = (t3.config?.providers || []).filter((p) => p.enabled && (p.usageLimits || this.omarchyUsage.forInstance(p.instanceId)));
-    for (const p of enabled) {
-      usage.push(mergeUsage(p, this.omarchyUsage.forInstance(p.instanceId), { escape: escapeWow, sec }));
-    }
+    const usage = this.usage.snapshot(escapeWow);
+    const machines = amp.environments();
 
     return {
       bridge: {
         version: VERSION,
-        t3: t3.state,
-        t3err: t3.error ? escapeWow(t3.error) : undefined,
-        server: t3.config?.environment?.serverVersion,
-        host: t3.config?.environment?.label,
+        amp: amp.state,
+        amperr: amp.error ? escapeWow(amp.error) : undefined,
+        host: escapeWow(amp.host),
         tts: voice.tts || undefined,
         dictation: voice.dictation || undefined,
         dictationHint: voice.hint || undefined,
         slots: this.bank.slots,
-        // Amp's snooze presets as the choices to offer right now.
+        // The snooze presets as the choices to offer right now.
         snz: snoozeChoices(this.snoozePresets()).map((c) => ({ k: c.id, l: escapeWow(c.label), w: c.when ? escapeWow(c.when) : undefined })),
-        envs: t3.envs.length > 1 ? t3.environments().map((e) => ({ label: escapeWow(e.label), state: e.state, local: e.local, n: e.threads })) : undefined,
+        envs: machines.length > 1 ? machines.map((e) => ({ label: escapeWow(e.label), state: e.state, local: e.local, n: e.threads })) : undefined,
+        cant: CANT,
       },
       projects,
       threads: list,
-      older: t3.olderSettled || undefined,
       view,
       fam,
       usage,
@@ -1062,14 +895,14 @@ export class Bridge {
       // can't tell when a reading ends, so it doesn't show one.
       speech: { on: this.voice.speaking || undefined, cmd: this.client?.speechCmd },
       newShots: this.shots.get('new')?.length || undefined,
-      // ~100 models is several KB, so only when the addon doesn't hold this list yet.
+      // ~40 models is a few KB, so only when the addon doesn't hold this list yet.
       models: models && this.client?.modelsHash !== models.h ? models : undefined,
       results: this.results.slice(-8).map(({ id, ok, msg, open }) => ({ id, ok, msg, open })),
       // Short hashes of the parts a publish may leave out, and of the list the window
       // redraws from. The addon reports them in its hello. The list also covers the
-      // machines the project filter offers, which the thread list itself doesn't.
+      // machines the filter offers, which the thread list itself doesn't.
       x: {
-        l: fingerprint({ t: list, p: projects, o: t3.olderSettled || 0, e: t3.environments().map((e) => e.label) }),
+        l: fingerprint({ t: list, p: projects, e: machines.map((e) => e.label) }),
         p: fingerprint(projects),
         v: view ? fingerprint(view) : '',
         f: fam ? fingerprint(fam) : '',
@@ -1079,77 +912,64 @@ export class Bridge {
 
   // The open thread's family for the window: where it came from (`up`), the threads
   // that came from it (`kids`), and its own row (`me`) when the list leaves it out, so
-  // an idle subagent still gets a header. Relatives carry only titles, statuses, kinds
+  // an idle sub-thread still gets a header. Relatives carry only titles, statuses, kinds
   // and machines, so neither a reply nor a child's tool call changes it. Absent when
   // there's nothing to show.
   familySection(viewId, listed) {
-    const t3 = this.t3;
-    const t = t3.threads.get(viewId);
-    const { up, kids } = threadFamily(t3.threads, viewId);
+    const amp = this.amp;
+    const t = amp.threads.get(viewId);
+    const { up, kids } = threadFamily(amp.threads, viewId);
     let me;
     if (t && !listed) {
       // Its list row without what changes while nothing shown does: the activity (no
-      // detail passed), the unread mark, the last reply, and the update time, for
-      // which the end of its last run stands in.
+      // transcript passed), the unread mark, the last reply.
       const s = this.statusOf(t);
-      me = { ...threadRow(t, s, undefined, this.busyKids(t)), un: undefined, last: undefined, u: isRunning(t) ? undefined : sec(t.latestRunCompletedAt || t.createdAt) };
+      me = { ...threadRow(t, s, undefined), un: undefined, last: undefined };
     }
-    if (!up && !kids.length && !me) return undefined;  // (a read-only subagent always has `up`)
-    const home = t?._env || t3.split(viewId).env;
-    const away = (env) => (env && env !== home ? escapeWow(t3.label(env)) : undefined);
+    if (!up && !kids.length && !me) return undefined;
+    const home = t?.env;
+    const away = (rel) => (rel && rel.env !== home ? escapeWow(rel.env || 'this computer') : undefined);
     const title = (text) => escapeWow([...String(text || 'Untitled')].slice(0, 80).join(''));
     return {
       id: viewId,
-      // A subagent its provider started takes no messages; Amp's server refuses them.
-      ...(t?.lineage?.relationshipToParent === 'subagent' && t?.creationSource === 'provider' ? { ro: true } : {}),
       me,
-      up: up ? { id: up.key || undefined, t: title(up.thread?.title ?? up.title), s: up.thread ? threadStatus(up.thread) : undefined, k: up.kind, env: away(up.env) } : undefined,
-      kids: kids.length ? kids.map((k) => ({ id: k.id, t: title(k.title), s: this.statusOf(k), k: k._from.kind, env: away(k._env) })) : undefined,
+      up: up ? { id: up.thread ? up.key : undefined, t: title(up.thread?.title ?? 'A thread the bridge can\'t see'), s: up.thread ? this.statusOf(up.thread) : undefined, k: up.kind, env: away(up.thread) } : undefined,
+      kids: kids.length ? kids.map((k) => ({ id: k.id, t: title(k.title), s: this.statusOf(k), k: k._from.kind, env: away(k) })) : undefined,
     };
   }
 
-  // A thread's status, with a provider-started subagent's taken from its loaded parent.
-  // A thread whose own run is over while its child threads still run is waiting on
-  // them, as in Amp's sidebar. Amp doesn't say so on the thread itself.
+  // A thread's status (see threadStatus in amp.js).
   statusOf(t) {
-    const s = threadStatus(t);
-    if (s === 'open' && this.busyKids(t)) return 'waiting';
-    const up = t._from?.kind === 'sub' && s === 'open' ? this.views.get(t._from.key)?.projection : null;
-    const id = up && this.t3.split(t.id).id;
-    return SUBAGENT_STATUS[up?.subagents?.find((a) => a.childThreadId === id)?.status] || s;
+    return threadStatus(t);
   }
 
-  // Every machine's model list for the game's model picker, with a short hash the
-  // addon reports back in its hello. Per machine (`e`): its providers (`p`), each
-  // with its models and the commands and skills the message box suggests (`c`), and
-  // the distinct sets of reasoning levels (`x`) those models point at by 1-based
-  // index (`r`), since most models of a provider share one.
+  // The models a new thread can start on, for the game's model picker, with a short
+  // hash the addon reports back in its hello: providers (`p`), each with its models,
+  // and the distinct sets of reasoning levels (`x`) those models point at by 1-based
+  // index (`r`), since most models of a provider share one. Amp lists one machine's
+  // worth (`e` = '').
   modelsSection() {
-    const groups = this.t3
-      .modelGroups()
-      .filter((g) => g.choices.length)
-      .map((g) => {
-        const x = [];
-        const sets = new Map();
-        const providers = new Map();
-        for (const c of g.choices) {
-          let r;
-          if (c.effort) {
-            const set = { k: c.effort.id, d: c.effort.default, o: c.effort.options.map((o) => ({ i: o.id, l: escapeWow(o.label) })) };
-            const key = JSON.stringify(set);
-            if (!sets.has(key)) sets.set(key, x.push(set));
-            r = sets.get(key);
-          }
-          if (!providers.has(c.instanceId)) {
-            const provider = { i: c.instanceId, n: escapeWow(c.provider.replace(/\s+/g, ' ').trim()), m: [] };
-            const commands = commandList((g.providers || []).find((p) => p?.instanceId === c.instanceId));
-            if (commands.length) provider.c = commands;
-            providers.set(c.instanceId, provider);
-          }
-          providers.get(c.instanceId).m.push({ s: c.model, l: escapeWow(c.name), r });
+    const choices = this.amp.modelChoices();
+    const groups = [];
+    if (choices.length) {
+      const x = [];
+      const sets = new Map();
+      const providers = new Map();
+      for (const c of choices) {
+        let r;
+        if (c.effort) {
+          const set = { k: c.effort.id, d: c.effort.default, o: c.effort.options.map((o) => ({ i: o.id, l: escapeWow(o.label) })) };
+          const key = JSON.stringify(set);
+          if (!sets.has(key)) sets.set(key, x.push(set));
+          r = sets.get(key);
         }
-        return { e: g.code, x, p: [...providers.values()] };
-      });
+        if (!providers.has(c.instanceId)) providers.set(c.instanceId, { i: c.instanceId, n: escapeWow(c.provider), m: [] });
+        providers.get(c.instanceId).m.push({ s: c.model, l: escapeWow(c.name), r });
+      }
+      // Skills don't depend on the model, so one list (`c`) serves every provider.
+      const c = commandList(this.amp.skills);
+      groups.push({ e: '', x, p: [...providers.values()], c: c.length ? c : undefined });
+    }
     // An empty list still gets a hash, so the addon drops models that are gone.
     return { h: createHash('sha1').update(JSON.stringify(groups)).digest('hex').slice(0, 8), g: groups };
   }
@@ -1391,15 +1211,10 @@ export class Bridge {
     return true;
   }
 
-  // Whether the game keeps `t` under the thread whose work it is: listed only while
-  // busy, and never announced. A task another machine delegated here counts whenever
-  // the bridge knows the machine that sent it, even after the sender thread is
-  // archived, deleted, or older-settled. Tasks from unknown machines stay listed
-  // and announced as the player's.
+  // Whether the game keeps `t` under the thread whose work it is: a sub-thread is
+  // listed only while busy, and never announced.
   underParent(t) {
-    if (!belongsToParent(t)) return false;
-    if (t.delegatedFrom == null || t.lineage?.parentThreadId) return true;
-    return Boolean(t._from?.key);
+    return belongsToParent(t);
   }
 
   writeStatus() {
@@ -1407,7 +1222,7 @@ export class Bridge {
       version: VERSION,
       pid: process.pid,
       at: new Date().toISOString(),
-      t3: { state: this.t3.state, error: this.t3.error, threads: [...this.t3.threads.values()].filter((t) => !belongsToParent(t)).length, origin: this.t3.origin, environments: this.t3.environments() },
+      amp: { state: this.amp.state, error: this.amp.error, threads: [...this.amp.threads.values()].filter((t) => !belongsToParent(t)).length, url: this.amp.baseUrl, cli: this.cli, machines: this.amp.environments() },
       wow: this.proc ? { pid: this.proc.pid } : null,
       capture: { state: this.captureState, backend: this.capture.resolveBackend(), ...this.capture.stats, lastError: this.capture.lastError },
       addon: this.client

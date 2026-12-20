@@ -355,7 +355,7 @@ Stub.slotCount = 600
 Stub.loadedSlots = {}
 Stub.addonNames = {} -- addon index -> folder name, for the AddOns list
 _G.C_AddOns = {
-	GetAddOnMetadata = function(_, key) return key == "Version" and "0.7.0" or nil end,
+	GetAddOnMetadata = function(_, key) return key == "Version" and "0.8.0" or nil end,
 	GetAddOnName = function(index) return Stub.addonNames[index] end,
 	GetAddOnInfo = function(index) return Stub.addonNames[index] end,
 	DoesAddOnExist = function(name)

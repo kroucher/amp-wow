@@ -75,10 +75,8 @@ function ns.SelfTest()
 	local age = T.bridgeNow and (time() - T.bridgeNow) or nil
 	line(age ~= nil and age < 300, "bridge: " .. (b.version and ("amp-wow " .. b.version) or "not heard from") .. (age and string.format(", last update %ds ago", age) or ""),
 		"check `amp-wow status` on your desktop")
-	line(b.t3 == "connected", "Amp on this computer: " .. tostring(b.t3), b.t3err)
-	for _, e in ipairs(b.envs or {}) do
-		if not e["local"] then line(e.state == "connected", "Amp on " .. e.label .. ": " .. tostring(e.state), "check that machine is on and reachable") end
-	end
+	line(b.amp == "connected", "Amp" .. (b.host and (" (" .. b.host .. ")") or "") .. ": " .. tostring(b.amp),
+		b.amperr or "check the desktop's internet connection, then `amp-wow status`")
 	line(T:SlotsLeft() > 40, string.format("live updates left: %d of %d", T:SlotsLeft(), T.slotCount), "/reload to free a fresh set")
 	local errs = ns.db.errors or {}
 	line(#errs == 0, string.format("addon errors recorded: %d", #errs), "/amp errors to see them")
@@ -103,7 +101,7 @@ local function Status()
 	local T = ns.Transport
 	local b = ns.Store.data.bridge or {}
 	ns.Print(string.format("link %s · Amp %s · %d threads · live updates left %d/%d · signals %s · queued %d",
-		T:BridgeState(), b.t3 or "?", #ns.Store.data.threads, T:SlotsLeft(), T.slotCount, T.signals .. " (" .. tostring(T.channel) .. ", " .. tostring(T.selfTests or 0) .. " tests)", #T.queue))
+		T:BridgeState(), b.amp or "?", #ns.Store.data.threads, T:SlotsLeft(), T.slotCount, T.signals .. " (" .. tostring(T.channel) .. ", " .. tostring(T.selfTests or 0) .. " tests)", #T.queue))
 end
 
 SLASH_AMPCODE1 = "/amp"

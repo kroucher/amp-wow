@@ -7,12 +7,11 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Bridge, STATE_DIR, VERSION } from '../src/bridge.js';
-import { CONFIG_DIR, mintToken, readToken, tokenClaims, findT3Cli, t3Command } from '../src/auth.js';
+import { CONFIG_DIR, readToken, saveToken, checkToken, tokenPage, REQUIRED_SCOPES, OPTIONAL_SCOPES, findAmpCli, TOKEN_FILE } from '../src/auth.js';
 import { findWowInstalls, addonsDir as addonsDirOf, findWowProcess, flavorOf, hasClient, FLAVORS } from '../src/wow.js';
 import { SlotBank, ADDON, CTL_LONG } from '../src/slots.js';
 import { StripCapture, SCREEN_PERMISSION_HELP } from '../src/capture.js';
 import { decodeImage } from '../src/codec.js';
-import { identify, discoverTailscale, mintRemote, revokeRemote, saveToken, readTokenData, tokenFile } from '../src/envs.js';
 import { logonTask, supervise, stopWhenGone } from '../src/windows-service.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -223,6 +222,71 @@ function syncAddon(addonsDir) {
   return dst;
 }
 
+const ampUrl = (cfg = readConfig()) => cfg.ampUrl || process.env.AMP_URL || 'https://ampcode.com';
+
+// Read a line without echoing it, for the token.
+async function promptSecret(question) {
+  if (!process.stdin.isTTY) return null;
+  const readline = await import('node:readline');
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  process.stdout.write(question);
+  rl._writeToOutput = () => {};
+  const answer = await new Promise((resolve) => rl.question('', resolve));
+  rl.close();
+  process.stdout.write('\n');
+  return answer.trim();
+}
+
+async function readStdin() {
+  let data = '';
+  for await (const chunk of process.stdin) data += chunk;
+  return data.trim();
+}
+
+function reportToken(check) {
+  console.log(`${C.g('✓')} Amp token works ${C.d(`(a personal access token of ${check.actor.id}; saved in ${TOKEN_FILE})`)}`);
+  if (check.optional.length) console.log(`${C.y('!')} Without ${check.optional.join(', ')}, the game can't snooze, archive or mark threads read.`);
+  if (check.extra.length) console.log(`${C.y('!')} This token can do more than the bridge needs (${check.extra.join(', ')}). A token with only the scopes above is safer.`);
+}
+
+// Ask for a personal access token, check it with Amp, and save it.
+async function cmdToken(args) {
+  const cfg = readConfig();
+  console.log(`The bridge reads and runs your Amp threads with a personal access token.
+  1. Open ${C.b(tokenPage(ampUrl(cfg)))}
+  2. Create a token with the scopes ${REQUIRED_SCOPES.join(', ')} and ${OPTIONAL_SCOPES.join(', ')}
+  3. Paste it here (it isn't shown as you type)`);
+  const token = args.stdin ? await readStdin() : await promptSecret('Token: ');
+  if (!token) {
+    console.log(C.r(`✗ No token given. Run \`amp-wow token\` in a terminal, or pipe one in with \`amp-wow token --stdin\`.`));
+    process.exitCode = 1;
+    return false;
+  }
+  const check = await checkToken(token, { baseUrl: ampUrl(cfg) });
+  if (!check.ok) {
+    console.log(C.r(`✗ ${check.error || `That token is missing ${check.missing.join(', ')}. Make one with the scopes above.`}`));
+    process.exitCode = 1;
+    return false;
+  }
+  saveToken(token);
+  reportToken(check);
+  return true;
+}
+
+// A working token: the saved one, else one the player pastes now.
+async function ensureToken(args, cfg) {
+  const saved = readToken();
+  if (saved && !args['new-token']) {
+    const check = await checkToken(saved, { baseUrl: ampUrl(cfg) });
+    if (check.ok) {
+      reportToken(check);
+      return true;
+    }
+    console.log(C.y(`! The saved Amp token doesn't work: ${check.error || `it's missing ${check.missing.join(', ')}`}`));
+  }
+  return cmdToken(args);
+}
+
 async function cmdInstall(args) {
   const cfg = readConfig();
   const wowDir = resolveWowDir(args, cfg);
@@ -243,22 +307,18 @@ async function cmdInstall(args) {
   if (had > slots) bank.removeSlots(slots);
   console.log(`${C.g('✓')} ${slots} live-update slots ready ${C.d(`(${made} files written${pruned ? `, ${pruned} unused signal files removed` : ''})`)}`);
 
-  const { signals: _legacySignals, ...rest } = cfg;
+  const { signals: _legacySignals, environments: _oldMachines, ...rest } = cfg;
   const next = { ...rest, wowDir, addonsDir, slots };
+  if (args['amp-url']) next.ampUrl = String(args['amp-url']).replace(/\/+$/, '');
   writeConfig(next);
 
-  if (!findT3Cli()) {
-    console.log(C.r('✗ The `t3` command was not found. Open Amp once (it installs `t3`), then run `amp-wow install` again.'));
+  if (!(await ensureToken(args, next))) {
     process.exitCode = 1;
     return;
   }
-  const token = readToken();
-  const claims = token && tokenClaims(token);
-  if (!claims || (claims.exp && claims.exp < Date.now() + 86400000)) {
-    process.stdout.write('… Creating an Amp session for the bridge (this takes a few seconds)\r');
-    await mintToken();
-  }
-  console.log(`${C.g('✓')} Amp session ready ${C.d('(scoped to reading and running threads; revoke with `t3 auth session list`)')}`);
+  const cli = findAmpCli();
+  if (cli) console.log(`${C.g('✓')} Amp CLI found ${C.d(`(${cli}: the model list, usage, and messages to threads on your own machines)`)}`);
+  else console.log(`${C.y('!')} The amp CLI isn't installed, so the game has no model list or usage, and can only message orb threads. Install it from https://ampcode.com/docs/cli, then rerun this.`);
 
   if (!args['no-service']) {
     if (!service.install()) {
@@ -341,8 +401,8 @@ ${C.b('In game')}
   /amp selftest              check the link step by step if something seems off
 
 ${C.b('From here')}
-  amp-wow env add <host>   show threads from another machine (Amp Connect)
   amp-wow status           what the bridge sees
+  amp-wow token            give the bridge a new Amp token
   rerun the install command   update
   amp-wow uninstall        remove everything`);
 }
@@ -394,7 +454,10 @@ function cmdStatus(args) {
   const alive = age < 10000;
   const ok = (b) => (b ? C.g('●') : C.r('●'));
   console.log(`${ok(alive)} Bridge ${st.version} ${alive ? `running (pid ${st.pid})` : `not running (last seen ${ago(age)})`}`);
-  console.log(`${ok(st.t3.state === 'connected')} Amp: ${st.t3.state}${st.t3.error ? ` — ${st.t3.error}` : ''} ${C.d(`(${st.t3.threads} threads, ${st.t3.origin || '?'})`)}`);
+  const amp = st.amp || {};
+  console.log(`${ok(amp.state === 'connected')} Amp: ${amp.state || 'unknown'}${amp.error ? ` — ${amp.error}` : ''} ${C.d(`(${amp.threads ?? 0} threads, ${amp.url || '?'})`)}`);
+  if ((amp.machines || []).length > 1) console.log(`  Machines: ${amp.machines.map((m) => `${m.label} (${m.threads})`).join(', ')}`);
+  console.log(`${ok(!!amp.cli)} Amp CLI: ${amp.cli || C.y('not found: no model list or usage, and only orb threads take messages')}`);
   console.log(`${ok(!!st.wow)} WoW: ${st.wow ? `running (pid ${st.wow.pid})` : 'not running'}`);
   console.log(`${ok(st.capture.state === 'ok' || st.capture.state === 'idle')} Screen link: ${st.capture.state} via ${st.capture.backend} ${C.d(`(${st.capture.decoded} frames read, ${st.capture.rejected} rejected)`)}${st.capture.lastError ? `\n    ${C.y(st.capture.lastError)}` : ''}`);
   if (st.addon) {
@@ -461,7 +524,7 @@ async function cmdUninstall(args) {
   const cfg = readConfig();
   if (!args.yes) {
     console.log('This removes Amp for World of Warcraft: the addon and its update folders, its settings in the game,');
-    console.log('the bridge service, the bridge\'s Amp sessions (on every machine it was added to) and its files.');
+    console.log('the bridge service, its saved Amp token and its files.');
     if (!(await ask('Remove it? [y/N] '))) {
       console.log(process.stdin.isTTY ? 'Nothing removed.' : 'Nothing removed. Run `amp-wow uninstall --yes` to remove without asking.');
       return;
@@ -505,30 +568,10 @@ async function cmdUninstall(args) {
     if (removed) done('Removed its saved settings from the game');
   }
 
-  // Revoke the sessions the bridge was given, here and on other machines.
-  const claims = tokenClaims(readToken() || '');
-  const t3 = findT3Cli();
-  if (claims?.sid && t3) {
-    let revoked = false;
-    try {
-      const [file, argv, options] = t3Command(t3, ['auth', 'session', 'revoke', claims.sid]);
-      revoked = spawnSync(file, argv, { encoding: 'utf8', timeout: 60000, ...options }).status === 0;
-    } catch {}
-    if (revoked) done('Revoked the bridge\'s Amp session');
-    else warn(`Couldn't revoke the bridge's Amp session; remove it with \`t3 auth session list\` (${claims.sid}).`);
-  }
-  for (const e of cfg.environments || []) {
-    const tok = readTokenData(e.id);
-    if (!tok?.sessionId || !e.ssh) continue;
-    try {
-      await revokeRemote(e.ssh, tok.sessionId);
-      done(`Revoked the bridge's session on ${e.label}`);
-    } catch (err) {
-      warn(`Couldn't revoke the bridge's session on ${e.label} (${err.message.split('\n')[0]}); remove it there with \`t3 auth session list\`.`);
-    }
-  }
-
+  // Amp's API can't delete a personal access token, so say where to.
+  const hadToken = fs.existsSync(TOKEN_FILE);
   fs.rmSync(CONFIG_DIR, { recursive: true, force: true });
+  if (hadToken) warn(`Deleted the bridge's saved Amp token. Revoke it in Amp too: ${tokenPage(ampUrl(cfg))}`);
   fs.rmSync(STATE_DIR, { recursive: true, force: true });
   done('Removed the bridge\'s settings and state');
 
@@ -542,124 +585,27 @@ async function cmdUninstall(args) {
   if (await findWowProcess(flavorOf(wowDir))) console.log(`\nWorld of Warcraft is running: ${C.b('/reload')} or restart it to finish unloading Amp.`);
 }
 
-async function cmdEnv(args) {
-  const sub = args._[1];
-  const cfg = readConfig();
-  cfg.environments = cfg.environments || [];
-  if (sub === 'list' || !sub) {
-    console.log(`${C.b('this computer')} ${C.d('(always shown)')}`);
-    for (const e of cfg.environments) {
-      const tok = readTokenData(e.id);
-      let state = C.r('unreachable');
-      for (const url of e.urls) {
-        try {
-          const id = await identify(url, 4000);
-          if (id.environmentId === e.id) {
-            state = C.g(`online at ${url}`);
-            break;
-          }
-        } catch {}
-      }
-      console.log(`${C.b(e.label)} ${state} ${C.d(`· ssh ${e.ssh || '-'} · token ${tok?.expiresAt ? `until ${tok.expiresAt.slice(0, 10)}` : 'missing'}`)}`);
-    }
-    if (!cfg.environments.length) console.log(C.d('No other machines yet. Add one with: amp-wow env add <tailscale or ssh host> [--url https://...]'));
-    return;
-  }
-  if (sub === 'add') {
-    const host = args._[2];
-    if (!host) throw new Error('usage: amp-wow env add <host> [--url https://...] [--ssh <ssh host>]');
-    const ssh = args.ssh ? String(args.ssh) : host;
-    const urls = [];
-    for (const u of [].concat(args.url || [])) urls.push(String(u).replace(/\/?$/, '/'));
-    const discover = !urls.length && !/^https?:/.test(host);
-    if (discover) urls.push(...(await discoverTailscale(host)));
-    if (!urls.length && /^https?:/.test(host)) urls.push(host);
-    if (!urls.length) throw new Error(`couldn't find ${host} on Tailscale; pass --url with its Amp address (Settings > Connections on that machine)`);
-    let ident;
-    const good = [];
-    const errors = [];
-    for (const url of urls) {
-      try {
-        const id = await identify(url);
-        if (ident && id.environmentId !== ident.environmentId) continue;
-        ident = ident || id;
-        good.push(url);
-        // Automatic discovery prefers HTTPS. Don't probe or save the direct
-        // port when that worked. Keep all explicitly supplied addresses.
-        if (discover) break;
-      } catch (err) {
-        errors.push(`  ${url}: ${err.message}`);
-      }
-    }
-    if (!ident || !discover) for (const error of errors) console.log(C.y(error));
-    if (!ident) throw new Error(`no Amp server answered at ${urls.join(', ')}`);
-    if (ident.orchestrationProtocolVersion !== 2) throw new Error(`${ident.label} runs an incompatible Amp (protocol ${ident.orchestrationProtocolVersion}); update it`);
-    const local = JSON.parse(await (await fetch(new URL('/.well-known/amp/environment', JSON.parse(fs.readFileSync(path.join(process.env.AMPCODE_HOME || path.join(os.homedir(), '.t3'), 'userdata', 'server-runtime.json'), 'utf8')).origin))).text());
-    if (ident.environmentId === local.environmentId) throw new Error(`${host} is this computer`);
-    console.log(`${C.g('✓')} Found ${C.b(ident.label)} (${ident.platform?.machine || 'machine'}, Amp ${ident.serverVersion}) at ${good.join(', ')}`);
-    process.stdout.write(`… Creating an Amp session on ${ident.label} over SSH (${ssh})\r`);
-    const tok = await mintRemote(ssh, `WoW bridge (${local.label || os.hostname()})`);
-    saveToken(ident.environmentId, tok);
-    console.log(`${C.g('✓')} Session created on ${ident.label} ${C.d(`(revoke with amp-wow env remove ${ident.label})`)}`);
-    const existing = cfg.environments.find((e) => e.id === ident.environmentId);
-    const used = new Set(cfg.environments.map((e) => e.code));
-    let code = existing?.code;
-    for (let n = 1; !code; n++) if (!used.has(`e${n}`)) code = `e${n}`;
-    const entry = { code, id: ident.environmentId, label: ident.label || host, ssh, urls: good };
-    cfg.environments = cfg.environments.filter((e) => e.id !== ident.environmentId).concat(entry);
-    writeConfig(cfg);
-    if (fs.existsSync(service.file)) service.restart();
-    console.log(`${C.g('✓')} ${ident.label}'s threads will show in game within a few seconds.`);
-    return;
-  }
-  if (sub === 'remove') {
-    const name = args._[2];
-    const e = cfg.environments.find((x) => x.label === name || x.id === name || x.ssh === name);
-    if (!e) throw new Error(`no machine called ${name}; see amp-wow env list`);
-    const tok = readTokenData(e.id);
-    if (tok?.sessionId && e.ssh) {
-      try {
-        await revokeRemote(e.ssh, tok.sessionId);
-        console.log(`${C.g('✓')} Revoked the bridge's session on ${e.label}`);
-      } catch (err) {
-        console.log(C.y(`Couldn't revoke the session on ${e.label} (${err.message}); remove it there under Settings > Connections.`));
-      }
-    }
-    fs.rmSync(tokenFile(e.id), { force: true });
-    cfg.environments = cfg.environments.filter((x) => x !== e);
-    writeConfig(cfg);
-    if (fs.existsSync(service.file)) service.restart();
-    console.log(`${C.g('✓')} Removed ${e.label}`);
-    return;
-  }
-  throw new Error('usage: amp-wow env [list|add <host>|remove <name>]');
-}
-
 function help() {
   console.log(`${C.b('amp-wow')} ${VERSION} — Amp inside World of Warcraft: Forever or Classic Era
 
-  amp-wow install [--wow DIR] [--slots N] [--no-service]
-                     Install the addon, its live-update slots and the bridge service
+  amp-wow install [--wow DIR] [--slots N] [--no-service] [--amp-url URL] [--new-token]
+                     Install the addon, its live-update slots and the bridge service,
+                     and give the bridge an Amp token if it has none that works
+  amp-wow token [--stdin]
+                     Give the bridge a new Amp personal access token
   amp-wow status [--log] [--json]
                      Show what the bridge sees
-  amp-wow sync        Re-copy the installed addon into the game (to update, rerun the install command)
+  amp-wow sync       Re-copy the installed addon into the game (to update, rerun the install command)
   amp-wow run [--verbose]
                      Run the bridge in the foreground (the service runs this)
-  amp-wow env [list]  Other Amp machines shown in game (Amp Connect / Tailscale)
-  amp-wow env add <host> [--url https://...] [--ssh <ssh host>]
-                     Show another machine's threads too (finds it on Tailscale,
-                     creates its session over SSH)
-  amp-wow env remove <name>
-                     Stop showing a machine and revoke the bridge's session there
-  amp-wow probe       Capture the corner of the game window and try to read the strip
+  amp-wow probe      Capture the corner of the game window and try to read the strip
   amp-wow uninstall [--yes]
-                     Remove the addon, its settings, the service, the bridge's
-                     Amp sessions and its files`);
+                     Remove the addon, its settings, the service, the saved token and its files`);
 }
 
 const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
-const commands = { env: cmdEnv, install: cmdInstall, run: cmdRun, status: cmdStatus, sync: cmdSync, probe: cmdProbe, uninstall: cmdUninstall, supervise: cmdSupervise };
+const commands = { install: cmdInstall, token: cmdToken, run: cmdRun, status: cmdStatus, sync: cmdSync, probe: cmdProbe, uninstall: cmdUninstall, supervise: cmdSupervise };
 if (!cmd || args.help || !commands[cmd]) {
   help();
   if (cmd && !commands[cmd]) process.exitCode = 1;

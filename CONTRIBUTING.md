@@ -2,7 +2,7 @@
 
 Contributions are welcome. This is an early, experimental release, so bug reports from real use are just as valuable as code.
 
-The supported setup is **Omarchy 4.5.0**, **Amp Nightly** and **World of Warcraft: Forever** under Proton. macOS with the native client and CachyOS with KDE Plasma are also supported, with less testing. Windows 10 and 11 with the native client is the newest setup and the least tested. Changes that make other setups work are welcome, as long as they don't break those.
+The supported setup is **Omarchy 4.5.0** and **World of Warcraft: Forever** under Proton, with a current **Amp** CLI. macOS with the native client and CachyOS with KDE Plasma are also supported, with less testing. Windows 10 and 11 with the native client is the newest setup and the least tested. Changes that make other setups work are welcome, as long as they don't break those.
 
 ## Issues
 
@@ -10,7 +10,7 @@ Open an issue for a bug you can reproduce, or for a specific idea. Keep it detai
 
 For a bug, include:
 
-- **Versions**: Omarchy (`omarchy-version`), macOS (`sw_vers`) or Windows (`winver`), Amp Nightly (`t3 --version`), amp-wow (`amp-wow status`), and your controller if it's involved.
+- **Versions**: Omarchy (`omarchy-version`), macOS (`sw_vers`) or Windows (`winver`), Amp (`amp --version`), amp-wow (`amp-wow status`), and your controller if it's involved.
 - **What you did, what you expected, what happened instead.** Steps to reproduce if you have them.
 - **`amp-wow status --log`** output, and the text from `/amp report` in game.
 - **A screenshot or short video** for anything you can see: a layout problem, a wrong state, a notice that didn't appear. It's often the fastest way to explain the problem.
@@ -42,7 +42,8 @@ Tests:
 
 ```bash
 cd bridge && npm test                                        # bridge, protocol, crypto, Lua/Node agreement
-node tools/snapshot.mjs /tmp/ampsnap.lua                      # a real snapshot from your running Amp
+node tools/snapshot.mjs /tmp/ampsnap.lua                      # a real snapshot of your Amp threads (needs `amp-wow token`)
+node tools/snapshot.mjs /tmp/ampsnap.lua --demo               # or made-up threads, with no token
 lua5.1 tools/smoke.lua addon/AmpCode /tmp/ampsnap.lua "$(cat /tmp/ampsnap.view)"   # drive the addon headlessly
 luajit tools/smoke.lua addon/AmpCode /tmp/ampsnap.lua "$(cat /tmp/ampsnap.view)"   # same, with signed bit ops
 AMP_STUB_FLAVOR=classic_era lua5.1 tools/smoke.lua addon/AmpCode /tmp/ampsnap.lua "$(cat /tmp/ampsnap.view)"   # as WoW Classic Era, without Forever's newer templates, events and fonts

@@ -508,7 +508,7 @@ function M:CreateThreadsPage(page)
 	end)
 	header.Archive:SetPoint("RIGHT", header.Action, "LEFT", -4, 0)
 	header.Archive:Hide()
-	-- Snooze: a button that opens the shared list of Amp's snooze presets, so it carries
+	-- Snooze: a button that opens the shared list of snooze presets, so it carries
 	-- what the list reads from its owner. On a snoozed thread it wakes it instead.
 	header.Snooze = UI.Button(header, "Snooze", 86, function() M:SnoozeAction() end)
 	header.Snooze:SetPoint("RIGHT", header.Action, "LEFT", -4, 0)
@@ -526,7 +526,7 @@ function M:CreateThreadsPage(page)
 	UI.Tooltip(header.Snooze, function(self) return self:GetText() end, function()
 		local t = ns.Store:Thread(ns.viewId)
 		if t and t.s == "snoozed" then return "Bring this thread back to the Open list now." end
-		return "Hide this thread until a time you pick. The times are the snooze presets from Amp's settings."
+		return "Hide this thread until a time you pick, or until it needs you."
 	end)
 	UI.Tooltip(header.Archive, "Archive", "Hide this thread from the list (it stays in Amp's archive).")
 	header.Project = UI.Dropdown(header, 176, function(value)
@@ -612,13 +612,16 @@ function M:CreateButtonBar(f)
 	bar.Back = UI.Button(f, "Back", 110, function() M:Back() end)
 	bar.Back:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", self:ListWidth() + 18, barY)
 
-	bar.Stop = UI.IconButton(f, "common-icon-redx", 26, "Stop the agent", function()
+	bar.Stop = UI.IconButton(f, "common-icon-redx", 26, nil, function()
 		if ns.viewId then
 			ns.Transport:Send("stop", ns.viewId)
 			PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
 		end
 	end)
 	bar.Stop:SetPoint("LEFT", bar.Back, "RIGHT", 18, 0)
+	UI.Tooltip(bar.Stop, "Stop the agent", function()
+		if M:Cant("stop") then return "Amp's API can't stop a run yet. Stop it in the Amp app." end
+	end)
 
 	bar.Mic = UI.IconButton(f, "voicechat-icon-mic", 26, "Dictate", function() M:ToggleDictation() end)
 	bar.Mic:SetPoint("LEFT", bar.Stop, "RIGHT", gap, 0)
@@ -665,10 +668,10 @@ function M:CreateButtonBar(f)
 	bar.Insert.listAbove = true
 	bar.Insert.Update = function(self) self.value = nil end
 	bar.Insert.onChange = function(value) M:InsertCommand(value) end
-	UI.Tooltip(bar.Insert, "Insert a command or skill", function(self)
-		if self:IsEnabled() then return "Adds it to your message. Typing / or $ in the message box lists them too." end
+	UI.Tooltip(bar.Insert, "Insert a skill", function(self)
+		if self:IsEnabled() then return "Adds it to your message, and Amp loads it. Typing $ in the message box lists them too." end
 		if not M:NextProvider() then return "Pick a thread, or start a new one, first." end
-		return "The model this message goes to has no commands or skills."
+		return "The bridge found no Amp skills. It reads them with the amp CLI."
 	end)
 
 	bar.Send = UI.Button(f, "Send", 110, function() M:Send() end, true)
@@ -922,6 +925,13 @@ function M:SnoozeAction()
 	if #button.options > 0 then UI.OpenList(button) end
 end
 
+-- What the bridge says it can't do (Amp's API can't stop a run, switch a thread's
+-- model or approve a tool call), so those controls stay off or explain themselves.
+function M:Cant(what)
+	local b = ns.Store.data.bridge
+	return b ~= nil and type(b.cant) == "table" and b.cant[what] == true
+end
+
 function M:HeaderAction()
 	local t = ns.Store:Thread(ns.viewId)
 	if not t then return end
@@ -960,11 +970,10 @@ function M:Send(textOverride)
 		end
 		local instanceId, slug = ns.Store.SplitModelKey(self:ChosenNewModel())
 		local effort = self:ChosenNewEffort()
-		local worktree = ns.db.settings.newWorktree and "1" or nil
 		local id
-		if effort or worktree then
+		if effort then
 			-- An empty model means Amp's default, at this level.
-			id = ns.Transport:Send("new", self.newProject, text, instanceId or "", slug or "", effort or "", worktree)
+			id = ns.Transport:Send("new", self.newProject, text, instanceId or "", slug or "", effort)
 		else
 			id = ns.Transport:Send("new", self.newProject, text, instanceId, slug)
 		end
@@ -1083,7 +1092,7 @@ function M:Report(note)
 	local T = ns.Transport
 	local b = ns.Store.data.bridge or {}
 	local lines = { "--- Amp for World of Warcraft diagnostics ---" }
-	table.insert(lines, string.format("addon %s, bridge %s, Amp %s (%s)", ns.version, b.version or "?", b.t3 or "?", b.server or "?"))
+	table.insert(lines, string.format("addon %s, bridge %s, Amp %s (%s)", ns.version, b.version or "?", b.amp or "?", b.host or "?"))
 	table.insert(lines, string.format("link %s, signals %s via %s, live updates left %d/%d, queued %d", T:BridgeState(), T.signals, tostring(T.channel), T:SlotsLeft(), T.slotCount, #T.queue))
 	if b.envs then
 		local m = {}
@@ -1190,7 +1199,7 @@ local LINK_TEXT = {
 	connected = { "green", "Connected" },
 	waiting = { "orange", "Waiting for the bridge… (run amp-wow install on your desktop)" },
 	stale = { "red", "Bridge not responding — is amp-wow running?" },
-	t3offline = { "red", "Bridge connected, but Amp is offline" },
+	ampoffline = { "red", "Bridge connected, but Amp is offline" },
 	unheard = { "red", "Amp can't hear the game. Keep its top-left corner uncovered, and check amp-wow status on your desktop." },
 	exhausted = { "orange", "Live updates paused — /reload to resume" },
 }
@@ -1317,7 +1326,9 @@ function M:Refresh()
 			local snoozable = not subagent and t.s ~= "settled" and (t.s == "snoozed" or #self:SnoozeOptions() > 0)
 			header.Snooze:SetShown(snoozable)
 			header.Snooze:SetText(t.s == "snoozed" and "Wake" or "Snooze")
-			local withModel = not subagent and self:SetupModelDropdown()
+			-- A bridge that can't switch a thread's model (Amp keeps a thread on the model
+			-- it started with) says so, and the thread gets no picker.
+			local withModel = not subagent and not self:Cant("model") and self:SetupModelDropdown()
 			if not withModel then header.Model:Hide() end
 			local withEffort = withModel and self:SetupEffortDropdown()
 			if not withEffort then header.Effort:Hide() end
@@ -1357,7 +1368,7 @@ function M:Refresh()
 		end
 		self:ShowHint()
 	end
-	f.Bar.Stop:SetEnabled(t ~= nil and (t.s == "working" or t.run) and self.mode ~= "new")
+	f.Bar.Stop:SetEnabled(t ~= nil and (t.s == "working" or t.run) and self.mode ~= "new" and not self:Cant("stop"))
 	local fam = self.mode ~= "new" and ns.Store:Family()
 	f.Bar.Send:SetEnabled(not (fam and fam.ro))
 	f.Bar.Stop.Icon:SetDesaturated(not f.Bar.Stop:IsEnabled())
@@ -1431,6 +1442,12 @@ function M:NextProvider()
 		local t = ns.Store:Thread(ns.viewId)
 		if not t then return nil end
 		env, key = ns.Store.EnvOf(t.id), self:ThreadModel(t)
+		-- Amp doesn't say which model a thread runs on. Its project's default stands in,
+		-- which offers the skills, since every model shares them.
+		if not ns.Store.SplitModelKey(key) then
+			local proj = ns.Store.projectsById[t.p]
+			key = proj and proj.dm
+		end
 	end
 	local instanceId = ns.Store.SplitModelKey(key)
 	if not instanceId then return nil end

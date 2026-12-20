@@ -1,6 +1,6 @@
--- Suggestions above the message box, as in Amp's composer: "/" lists the provider's
--- slash commands and "$" its skills, filtered as you type. A pick is plain text. Amp
--- runs a skill named "$name" anywhere in the message; "/name" only at its start.
+-- Suggestions above the message box: "$" lists the skills Amp offers, filtered as you
+-- type, and "/" any slash commands the bridge sends. A pick is plain text. Amp loads a
+-- skill a message names, so "$name" works anywhere in the message.
 
 local _, ns = ...
 

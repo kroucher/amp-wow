@@ -357,7 +357,7 @@ function T:Elements()
 	local main = ns.Main
 	if main.mode == "new" then
 		table.insert(list, Note(ns.Color("gold", "Start a new thread") .. "\n\nPick the project above, describe the task in the box below and press "
-			.. ns.Color("white", "Start") .. ". The agent runs on your computer with your Amp defaults.", "common-icon-forwardarrow"))
+			.. ns.Color("white", "Start") .. ". Amp starts it in an orb, a cloud machine with the project checked out, and you can follow it here or in the Amp app.", "common-icon-forwardarrow"))
 		return list
 	end
 	local id = ns.viewId
@@ -418,6 +418,10 @@ function T:Elements()
 			elseif p.detail ~= "" then
 				body = body .. "\n" .. ns.Color("white", p.detail)
 			end
+			if p.ext or ns.Main:Cant("approve") then
+				-- The bridge can't approve for this backend (Amp's API can't yet).
+				body = body .. "\n\n" .. ns.Color("grey", "Approve or decline it in the Amp app, on the web or your phone. The game shows the answer once you have.")
+			end
 			table.insert(list, Note(body, "common-icon-forwardarrow"))
 			local function Approve(decision)
 				return function()
@@ -427,12 +431,14 @@ function T:Elements()
 					self:Refresh(true)
 				end
 			end
-			table.insert(list, Option("Approve", Approve("accept"), nil, { primary = true }))
-			table.insert(list, Option("Approve for this session", Approve("acceptForSession")))
-			if p.always then
-				table.insert(list, Option("Always allow this", Approve("acceptAlways"), "Don't ask again for this command."))
+			if not (p.ext or ns.Main:Cant("approve")) then
+				table.insert(list, Option("Approve", Approve("accept"), nil, { primary = true }))
+				table.insert(list, Option("Approve for this session", Approve("acceptForSession")))
+				if p.always then
+					table.insert(list, Option("Always allow this", Approve("acceptAlways"), "Don't ask again for this command."))
+				end
+				table.insert(list, Option("Decline", Approve("decline")))
 			end
-			table.insert(list, Option("Decline", Approve("decline")))
 		elseif p.kind == "question" then
 			local req = self.answers[p.id] or {}
 			local custom = false

@@ -368,7 +368,7 @@ function K:Refresh(resetPosition)
 	local notice
 	if state == "exhausted" then
 		notice = { text = "Live updates paused", sub = "Click to /reload", action = function() ReloadUI() end }
-	elseif #entries > 0 and (state == "stale" or state == "t3offline") then
+	elseif #entries > 0 and (state == "stale" or state == "ampoffline") then
 		notice = { text = "Connection lost", sub = state == "stale" and "Is amp-wow running?" or "Amp is offline" }
 	end
 

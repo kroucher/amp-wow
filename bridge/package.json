@@ -1,7 +1,7 @@
 {
   "name": "amp-wow",
-  "version": "0.7.0",
-  "description": "Bridge between the Amp addon for World of Warcraft: Forever and a running Amp server. Early release, experimental.",
+  "version": "0.8.0",
+  "description": "Bridge between the Amp addon for World of Warcraft: Forever and your Amp threads. Early release, experimental.",
   "homepage": "https://github.com/kroucher/amp-wow",
   "repository": {
     "type": "git",

@@ -1,13 +1,21 @@
-// Snooze choices, worked out from Amp's own presets (Settings > Snooze), so the
-// game offers the same times the app does.
+// Snooze choices for the game. Amp's app offers "Until I'm needed" and "Until tomorrow"
+// (which ends at the next 8am); its API also takes any time, or no end at all. The
+// presets can be changed with `snoozePresets` in the bridge's config.json.
 
 export const DEFAULT_SNOOZE_PRESETS = [
+  { kind: 'needed' },
   { kind: 'after', minutes: 60 },
-  { kind: 'after', minutes: 180 },
   { kind: 'at', day: 'today', time: '18:00' },
-  { kind: 'at', day: 'tomorrow', time: '09:00' },
-  { kind: 'at', day: 'monday', time: '09:00' },
+  { kind: 'at', day: 'tomorrow', time: '08:00' },
+  { kind: 'at', day: 'monday', time: '08:00' },
+  { kind: 'indefinite' },
 ];
+
+// Snoozes with no time: they end when Amp says the thread needs you, or when you wake it.
+const UNTIMED = {
+  needed: { id: 'needed', label: "Until I'm needed", kind: 'needed', until: null },
+  indefinite: { id: 'indefinite', label: 'Until I wake it', kind: 'indefinite', until: null },
+};
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -44,13 +52,16 @@ function atLabel(preset, offset) {
 }
 
 export function presetId(preset) {
+  if (UNTIMED[preset.kind]) return preset.kind;
   return preset.kind === 'after' ? `after:${preset.minutes}` : `at:${preset.day}:${preset.time}`;
 }
 
 // One preset as a choice at `now`: { id, label, when, until }. `when` is the clock time
 // for a fixed-time preset and absent for a relative one, whose time moves every minute.
-// null when the preset's time today has already passed, or the preset is malformed.
+// An untimed one has `kind` and no `until`. null when the preset's time today has
+// already passed, or the preset is malformed.
 export function resolvePreset(preset, now = new Date()) {
+  if (UNTIMED[preset?.kind]) return { ...UNTIMED[preset.kind] };
   if (preset?.kind === 'after' && Number.isInteger(preset.minutes) && preset.minutes > 0) {
     const until = new Date(now.getTime() + preset.minutes * 60000);
     return { id: presetId(preset), label: afterLabel(preset.minutes), until };
@@ -68,17 +79,20 @@ export function resolvePreset(preset, now = new Date()) {
   return { id: presetId(preset), label, when, until };
 }
 
-// The choices to offer at `now`, soonest first, without two that land on the same minute.
+// The choices to offer at `now`: "Until I'm needed" first, then the times soonest first
+// without two that land on the same minute, then "Until I wake it".
 export function snoozeChoices(presets, now = new Date()) {
   const seen = new Set();
-  return (Array.isArray(presets) ? presets : DEFAULT_SNOOZE_PRESETS)
-    .map((p) => resolvePreset(p, now))
-    .filter(Boolean)
+  const all = (Array.isArray(presets) ? presets : DEFAULT_SNOOZE_PRESETS).map((p) => resolvePreset(p, now)).filter(Boolean);
+  const timed = all
+    .filter((c) => c.until)
     .sort((a, b) => a.until - b.until)
     .filter((c) => {
       const minute = Math.floor(c.until.getTime() / 60000);
       return !seen.has(minute) && seen.add(minute);
     });
+  const untimed = (kind) => all.filter((c) => c.kind === kind).slice(0, 1);
+  return [...untimed('needed'), ...timed, ...untimed('indefinite')];
 }
 
 const UNIT_MS = { m: 60000, h: 3600000, d: 86400000, w: 604800000 };
@@ -153,8 +167,9 @@ export function describeWhen(date, now = new Date()) {
   return `${date.toLocaleDateString(undefined, week ? { weekday: 'short' } : { month: 'short', day: 'numeric' })} ${time}`;
 }
 
-// When a thread's snooze ends, in ms, or 0 when it isn't snoozed at `now`.
+// When a thread's snooze ends, in ms (Infinity for one with no end), or 0 when it
+// isn't snoozed at `now`.
 export function snoozedUntil(t, now = Date.now()) {
-  const until = t?.snoozedUntil ? Date.parse(t.snoozedUntil) : 0;
+  const until = t?.snoozedUntil || 0;
   return until > now ? until : 0;
 }

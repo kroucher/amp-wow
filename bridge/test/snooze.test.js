@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resolvePreset, snoozeChoices, snoozedUntil, presetId, DEFAULT_SNOOZE_PRESETS } from '../src/snooze.js';
-import { threadStatus } from '../src/t3.js';
+import { threadStatus } from '../src/amp.js';
 
 // A Tuesday, mid-afternoon, local time.
 const now = new Date(2026, 10, 10, 14, 30, 0);
@@ -53,20 +53,36 @@ test('choices come soonest first, without malformed presets or two on the same m
   assert.equal(presetId({ kind: 'at', day: 'today', time: '18:00' }), 'at:today:18:00');
 });
 
+test('untimed snoozes come first and last, around the times', () => {
+  const ids = snoozeChoices(undefined, now).map((c) => c.id);
+  assert.equal(ids[0], 'needed');
+  assert.equal(ids.at(-1), 'indefinite');
+  assert.deepEqual(ids.slice(1, -1), ['after:60', 'at:today:18:00', 'at:tomorrow:08:00', 'at:monday:08:00']);
+  const needed = resolvePreset({ kind: 'needed' }, now);
+  assert.equal(needed.label, "Until I'm needed");
+  assert.equal(needed.until, null);
+  assert.equal(presetId({ kind: 'indefinite' }), 'indefinite');
+  // Only one of each, wherever they sit in a custom list.
+  const custom = [{ kind: 'indefinite' }, { kind: 'after', minutes: 30 }, { kind: 'indefinite' }, { kind: 'needed' }];
+  assert.deepEqual(snoozeChoices(custom, now).map((c) => c.id), ['needed', 'after:30', 'indefinite']);
+});
+
 test('a thread is snoozed only while its time is still ahead', () => {
   const at = now.getTime();
-  const later = new Date(at + 3600000).toISOString();
-  const earlier = new Date(at - 1000).toISOString();
-  assert.equal(snoozedUntil({ snoozedUntil: later }, at), at + 3600000);
-  assert.equal(snoozedUntil({ snoozedUntil: earlier }, at), 0);
-  assert.equal(snoozedUntil({ snoozedUntil: null }, at), 0);
-  const t = { status: 'completed', snoozedUntil: later };
+  assert.equal(snoozedUntil({ snoozedUntil: at + 3600000 }, at), at + 3600000);
+  assert.equal(snoozedUntil({ snoozedUntil: at - 1000 }, at), 0);
+  assert.equal(snoozedUntil({ snoozedUntil: Infinity }, at), Infinity);
+  assert.equal(snoozedUntil({}, at), 0);
+  const updatedAt = new Date(at - 60000).toISOString();
+  const t = { state: 'idle', updatedAt, snoozedUntil: at + 3600000 };
   assert.equal(threadStatus(t, at), 'snoozed');
-  assert.equal(threadStatus({ ...t, snoozedUntil: earlier }, at), 'open');
+  assert.equal(threadStatus({ ...t, snoozedUntil: Infinity }, at), 'snoozed');
+  assert.equal(threadStatus({ ...t, snoozedUntil: at - 1000 }, at), 'open');
   // Needing the player, or running, shows through a snooze. Snoozed shows over settled.
-  assert.equal(threadStatus({ ...t, pendingRuntimeRequest: { kind: 'user_input' } }, at), 'input');
-  assert.equal(threadStatus({ ...t, status: 'running' }, at), 'working');
-  assert.equal(threadStatus({ ...t, settledOverride: 'settled' }, at), 'snoozed');
+  assert.equal(threadStatus({ ...t, state: 'awaiting_approval' }, at), 'input');
+  assert.equal(threadStatus({ ...t, asking: true }, at), 'input');
+  assert.equal(threadStatus({ ...t, state: 'working' }, at), 'working');
+  assert.equal(threadStatus({ ...t, settled: true }, at), 'snoozed');
 });
 
 test('a typed snooze time reads as a length of time, a clock time or a day', async () => {

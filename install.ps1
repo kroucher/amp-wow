@@ -13,8 +13,8 @@
 #
 # Copies the bridge and addon to %USERPROFILE%\.local\share\amp-wow, puts a
 # `amp-wow` command on your PATH, then runs `amp-wow install`, which installs the
-# addon into the game, gives the bridge an Amp session, starts it as a logon task and
-# walks you through the first launch. No step needs administrator rights.
+# addon into the game, asks for the Amp access token the bridge uses, starts it as a
+# logon task and walks you through the first launch. No step needs administrator rights.
 #
 # It runs on the Windows PowerShell 5.1 that ships with Windows 10 and 11, so it uses
 # nothing newer. It never calls `exit`: under `irm | iex` that would close your window.

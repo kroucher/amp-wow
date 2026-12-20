@@ -5,14 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        This is an early, experimental release built for Omarchy 4.5.0, Amp Nightly and WoW: Forever. Detailed but straightforward reports help most: what happened, plainly, without an essay.
+        This is an early, experimental release built for Omarchy 4.5.0, Amp and WoW: Forever. Detailed but straightforward reports help most: what happened, plainly, without an essay.
 
   - type: input
     id: versions
     attributes:
       label: Versions
-      description: Omarchy (`omarchy-version`) or Windows (`winver`), Amp Nightly (`t3 --version`), amp-wow (`amp-wow status`), and your controller if it's involved.
-      placeholder: e.g. Omarchy 4.5.0, t3 v0.1.7-nightly.20261102, amp-wow 0.1.0, Xbox Series controller
+      description: Omarchy (`omarchy-version`), macOS (`sw_vers`) or Windows (`winver`), Amp (`amp --version`), amp-wow (`amp-wow status`), and your controller if it's involved.
+      placeholder: e.g. Omarchy 4.5.0, amp 0.0.1797796839-g37a007, amp-wow 0.8.0, Xbox Series controller
     validations:
       required: true
 

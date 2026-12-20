@@ -1,94 +1,63 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Fleet } from '../src/fleet.js';
+import { AmpClient, normalizeThread } from '../src/amp.js';
 import { threadFamily } from '../src/family.js';
 
 const at = (min) => new Date(Date.UTC(2026, 10, 1, 0, min)).toISOString();
 
 function thread(id, extra = {}) {
-  return { id, projectId: 'p', title: id, status: 'completed', createdAt: at(0), updatedAt: at(0), lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: id }, ...extra };
+  return { id, title: id, createdAt: at(0), updatedAt: at(0), agentState: { state: 'idle' }, ...extra };
 }
 
-function sub(id, parent, extra = {}) {
-  return thread(id, { lineage: { parentThreadId: parent, relationshipToParent: 'subagent', rootThreadId: parent }, forkedFrom: { type: 'node', nodeId: 'n1' }, ...extra });
+// A client fed one list the way Amp's /user/threads answers.
+function client(raw) {
+  const amp = new AmpClient({ tokenProvider: async () => 'x' });
+  const list = [];
+  for (const t of raw) normalizeThread(t, list);
+  amp.apply(list, Date.parse(at(10)));
+  return amp;
 }
 
-// This machine and a laptop, fed the way Amp feeds them.
-function machines() {
-  const fleet = new Fleet({ localTokens: async () => 'x', environments: [{ code: 'e1', id: 'env-laptop', label: 'Laptop', urls: [] }] });
-  const [desk, laptop] = fleet.envs;
-  const shell = (env, threads) => env.client.onShell({ kind: 'snapshot', snapshot: { threads } });
-  const deskConfig = () => desk.client.onConfig({ type: 'snapshot', config: { environment: { environmentId: 'env-desk', label: 'Desk' } } });
-  return { fleet, desk, laptop, shell, deskConfig };
-}
-
-test('lineage ids become keys on the thread’s own machine, and each thread says where it came from', () => {
-  const { fleet, desk, laptop, shell } = machines();
-  shell(desk, [
-    thread('root'),
-    sub('kid', 'root'),
-    thread('fork', { lineage: { parentThreadId: 'root', relationshipToParent: 'fork', rootThreadId: 'root' }, forkedFrom: { type: 'run', threadId: 'root', runId: 'r1' } }),
-    thread('side', { lineage: { parentThreadId: 'root', relationshipToParent: 'fork', rootThreadId: 'root', sideChat: true } }),
+test('a sub-thread nested in the list points at its main thread, and a started thread at its parent', () => {
+  const amp = client([
+    thread('root', { subThreads: [thread('kid')] }),
+    thread('started', { parentThreadID: 'root' }),
+    thread('alone'),
   ]);
-  shell(laptop, [thread('lroot'), sub('lkid', 'lroot')]);
-  const t = (key) => fleet.threads.get(key);
-
+  const t = (id) => amp.threads.get(id);
   assert.equal(t('root')._from, null);
-  assert.deepEqual([t('kid')._from.key, t('kid')._from.kind, t('kid')._from.env], ['root', 'sub', desk]);
-  assert.equal(t('fork')._from.kind, 'fork');
-  assert.equal(t('side')._from.kind, 'side');
-  assert.deepEqual([t('kid').lineage.parentThreadId, t('kid').lineage.rootThreadId], ['root', 'root']);
-
-  assert.equal(t('e1~lroot')._from, null);
-  assert.deepEqual([t('e1~lkid')._from.key, t('e1~lkid')._from.kind, t('e1~lkid')._from.env], ['e1~lroot', 'sub', laptop]);
-  assert.deepEqual([t('e1~lkid').lineage.parentThreadId, t('e1~lkid').lineage.rootThreadId], ['e1~lroot', 'e1~lroot'], 'a key the fleet routes to the laptop');
+  assert.deepEqual(t('kid')._from, { key: 'root', kind: 'sub' });
+  assert.deepEqual(t('started')._from, { key: 'root', kind: 'child' });
+  assert.equal(t('alone')._from, null);
+  // A sub-thread the list names flat is the same as a nested one.
+  assert.deepEqual(client([thread('root'), thread('kid', { mainThreadID: 'root', parentThreadID: 'root' })]).threads.get('kid')._from, { key: 'root', kind: 'sub' });
 });
 
-test('a thread sent from another machine points at the sender’s thread when the bridge knows that machine', () => {
-  const { fleet, desk, laptop, shell, deskConfig } = machines();
-  shell(desk, [
-    thread('root'),
-    thread('got', { delegatedFrom: { environmentId: 'env-laptop', threadId: 'lroot', title: 'Plan the release' } }),
-    thread('stray', { delegatedFrom: { environmentId: 'env-elsewhere', threadId: 'x', title: 'From afar' } }),
-  ]);
-  // The laptop's threads arrive before this machine's config says which id it has.
-  shell(laptop, [thread('lroot'), thread('back', { delegatedFrom: { environmentId: 'env-desk', threadId: 'root', title: 'Root' } })]);
-  const t = (key) => fleet.threads.get(key);
-
-  assert.deepEqual([t('got')._from.key, t('got')._from.kind, t('got')._from.env, t('got')._from.title], ['e1~lroot', 'sent', laptop, 'Plan the release']);
-  assert.deepEqual([t('stray')._from.key, t('stray')._from.kind, t('stray')._from.env, t('stray')._from.title], [null, 'sent', undefined, 'From afar'], 'shown, but not openable');
-  assert.equal(t('e1~back')._from.key, null, 'this machine’s id is not known yet');
-  deskConfig();
-  assert.deepEqual([t('e1~back')._from.key, t('e1~back')._from.env], ['root', desk], 'known once the config arrives');
-});
-
-test('a thread’s family is its parent and its direct children, oldest first, on any machine', () => {
-  const { fleet, desk, laptop, shell, deskConfig } = machines();
-  deskConfig();
-  shell(desk, [
-    thread('root', { status: 'running', activityRunStatus: 'running' }),
-    sub('k2', 'root', { createdAt: at(2) }),
-    sub('k1', 'root', { createdAt: at(1) }),
-    sub('kb', 'root', { createdAt: at(1) }),
-    sub('gone', 'root', { createdAt: at(1), archivedAt: at(5) }),
-    sub('grandkid', 'k1', { createdAt: at(3) }),
-    sub('orphan', 'not-in-the-shell'),
+test('a thread’s family is its parent and its direct children, oldest first', () => {
+  const amp = client([
+    thread('root', {
+      agentState: { state: 'working' },
+      subThreads: [thread('k2', { createdAt: at(2) }), thread('k1', { createdAt: at(1) }), thread('kb', { createdAt: at(1) })],
+    }),
+    thread('gone', { parentThreadID: 'root', createdAt: at(1), archived: true }),
+    thread('grandkid', { parentThreadID: 'k1', createdAt: at(3) }),
+    thread('helper', { parentThreadID: 'root', createdAt: at(4), hostname: 'laptop' }),
+    thread('orphan', { parentThreadID: 'not-in-the-list' }),
     thread('unrelated'),
   ]);
-  shell(laptop, [thread('helper', { createdAt: at(4), delegatedFrom: { environmentId: 'env-desk', threadId: 'root', title: 'Root' } })]);
 
-  const root = threadFamily(fleet.threads, 'root');
+  const root = threadFamily(amp.threads, 'root');
   assert.equal(root.up, null);
-  assert.deepEqual(root.kids.map((t) => t.id), ['k1', 'kb', 'k2', 'e1~helper'], 'archived and grandchildren left out; a start-time tie goes by id');
+  assert.deepEqual(root.kids.map((t) => t.id), ['k1', 'kb', 'k2', 'helper'], 'archived and grandchildren left out; a start-time tie goes by id');
 
-  const kid = threadFamily(fleet.threads, 'k1');
-  assert.deepEqual([kid.up.key, kid.up.kind, kid.up.thread], ['root', 'sub', fleet.threads.get('root')]);
+  const kid = threadFamily(amp.threads, 'k1');
+  assert.deepEqual([kid.up.key, kid.up.kind, kid.up.thread], ['root', 'sub', amp.threads.get('root')]);
   assert.deepEqual(kid.kids.map((t) => t.id), ['grandkid']);
 
-  const helper = threadFamily(fleet.threads, 'e1~helper');
-  assert.deepEqual([helper.up.key, helper.up.kind, helper.up.thread, helper.up.env], ['root', 'sent', fleet.threads.get('root'), desk]);
+  const helper = threadFamily(amp.threads, 'helper');
+  assert.deepEqual([helper.up.key, helper.up.kind, helper.up.thread], ['root', 'child', amp.threads.get('root')]);
 
-  const orphan = threadFamily(fleet.threads, 'orphan');
-  assert.deepEqual([orphan.up.key, orphan.up.thread], ['not-in-the-shell', undefined], 'a parent the shell left out is still named');
-  assert.deepEqual(threadFamily(fleet.threads, 'unrelated'), { up: null, kids: [] });
+  const orphan = threadFamily(amp.threads, 'orphan');
+  assert.deepEqual([orphan.up.key, orphan.up.thread], ['not-in-the-list', undefined], 'a parent the list left out is still named');
+  assert.deepEqual(threadFamily(amp.threads, 'unrelated'), { up: null, kids: [] });
 });

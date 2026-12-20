@@ -3,7 +3,7 @@
 ## Group: AmpCode
 ## Notes: Watch and run your Amp agent threads from inside the game. Needs the amp-wow bridge running on this computer.
 ## Author: Ryan Hughes
-## Version: 0.7.0
+## Version: 0.8.0
 ## X-License: MIT
 ## X-Website: https://github.com/kroucher/amp-wow
 ## IconTexture: Interface\AddOns\AmpCode\Media\icon

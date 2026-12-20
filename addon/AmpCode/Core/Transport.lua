@@ -488,7 +488,7 @@ function T:BridgeState()
 	local limit = ns.windowOpen and 200 or 900
 	if age > limit then return "stale" end
 	-- With Amp offline nothing sent could run anyway, so that is what to say first.
-	if ns.Store.data.bridge and ns.Store.data.bridge.t3 ~= "connected" then return "t3offline" end
+	if ns.Store.data.bridge and ns.Store.data.bridge.amp ~= "connected" then return "ampoffline" end
 	-- Updates arrive, but what we draw goes unanswered: the bridge can't read the strip.
 	-- It takes an update since the strip went unanswered to show the bridge is running:
 	-- one that just stopped sends none, and goes stale in its own time.

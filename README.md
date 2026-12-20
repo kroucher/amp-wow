@@ -1,26 +1,31 @@
 # Amp for World of Warcraft
 
-Watch and run your [Amp](https://amp.codes) agent threads without leaving the game. It's a native addon for World of Warcraft: Forever (and WoW Classic Era), built from Blizzard's own UI templates so it looks and plays like the rest of the interface, plus a small bridge that connects it to Amp.
+Watch and run your [Amp](https://ampcode.com) agent threads without leaving the game. It's a native addon for World of Warcraft: Forever (and WoW Classic Era), built from Blizzard's own UI templates so it looks and plays like the rest of the interface, plus a small bridge that connects it to Amp.
+
+It's a fork of [t3code-wow](https://github.com/ryanrhughes/t3code-wow), which does the same for T3 Code. This version talks to Amp's External API instead.
 
 > [!WARNING]
-> **Early release, still experimental.** It's built for and tested on one setup: **Omarchy 4.5.0**, **Amp Nightly** (0.1.7-nightly) and **World of Warcraft: Forever** (1.60.x) under Proton. **macOS** with the native client and **CachyOS** with KDE Plasma are new and less tested (see [macOS](#macos) and [CachyOS and KDE Plasma](#cachyos-and-kde-plasma)). **Windows** 10 and 11 are newer still and the least tested (see [Windows](#windows)). **WoW Classic Era** is new too, and has been checked in game on one Mac only (see [Classic Era](#classic-era)). Other setups may work but aren't supported yet. Amp Nightly's API changes often, so an Amp update can break things until this catches up. Expect rough edges, and please [report them](https://github.com/kroucher/amp-wow/issues).
+> **Early release, still experimental.** The game side was built for and tested on one setup: **Omarchy 4.5.0** and **World of Warcraft: Forever** (1.60.x) under Proton. **macOS** with the native client and **CachyOS** with KDE Plasma are less tested (see [macOS](#macos) and [CachyOS and KDE Plasma](#cachyos-and-kde-plasma)). **Windows** 10 and 11 are newer still (see [Windows](#windows)), and **WoW Classic Era** has been checked in game on one Mac only (see [Classic Era](#classic-era)). The Amp connection is new and hasn't been checked in game yet. Parts of Amp's API it uses are marked experimental, so an Amp update can break things until this catches up. Expect rough edges, and please [report them](https://github.com/kroucher/amp-wow/issues).
 
 ## What it does
 
-- **Amp window** (`/amp`): your threads grouped into Open, Working, Snoozed and Settled, filtered by project or machine. Read a thread, reply, steer a working thread or queue follow-ups, stop a run, settle or reopen it, snooze it until one of your Amp snooze presets or wake it, start new threads, answer the agent's questions and approve its requests.
+- **Amp window** (`/amp`): your threads grouped into Open, Working, Snoozed and Settled, filtered by project or machine, pinned threads first. Read a thread, reply, steer a working thread, settle or reopen it, snooze it (until it needs you, until a time, or until you wake it), archive it, start new threads in an orb with the model and reasoning level you pick, and answer the agent's questions.
+- **What Amp's API can't do yet**: stop a run, approve a tool call, or move a thread to another model. The window shows when a thread waits on an approval and says to approve it in the Amp app, on the web or your phone. Stop and the model picker for existing threads are switched off with a note saying why.
+- **Skills**: type `$` in the message box to pick one of your Amp skills. Amp loads a skill a message names.
 - **Quest tracker**: what's running, what needs you and what just finished, right under your quests, with live timers.
 - **Notices**: a toast, a sound and a chat line when a thread finishes or needs you. They wait until combat ends, and stay quiet in dungeons and raids if you like.
 - **Full controller support**: the D-pad moves between controls, A selects, B goes back, LB/RB switch tabs, X reads aloud and holding Y dictates. Hold both triggers and press Back to open it from anywhere.
 - **Voice**: dictate replies with Omarchy's dictation, and have replies read aloud by your desktop voice (on macOS, the system voice) or the game's.
 - **Screenshots**: attach what's on your screen to a message so the agent can see your game.
-- **Every machine**: threads from your other computers via Amp Connect, all in one list.
-- **Usage**: your providers' plans and limits, the same as Omarchy's Agents panel shows.
+- **Every machine**: threads on all your computers and in orbs, in one list, each marked with where it runs. There's nothing to set up per machine.
+- **Usage**: your Amp plan's credits and orb hours, workspace credits, and the limits of subscriptions you connected to Amp, as `amp usage` reports them.
 - A minimap button and a game-menu entry, for opening it without a keyboard.
 
 ## Requirements
 
-- **Omarchy 4.5.0** (Hyprland), **CachyOS** with KDE Plasma (see [CachyOS and KDE Plasma](#cachyos-and-kde-plasma)), **macOS** (see [macOS](#macos)), or **Windows** 10 or 11 (see [Windows](#windows)). On Omarchy the bridge reads the game window with Hyprland's screen capture, and dictation and usage come from Omarchy's own tools.
-- **Amp Nightly**, installed and running. Its `t3` command gives the bridge a login. Amp Beta (0.1.x) connects too, but isn't tested beyond that.
+- **Omarchy 4.5.0** (Hyprland), **CachyOS** with KDE Plasma (see [CachyOS and KDE Plasma](#cachyos-and-kde-plasma)), **macOS** (see [macOS](#macos)), or **Windows** 10 or 11 (see [Windows](#windows)). On Omarchy the bridge reads the game window with Hyprland's screen capture, and dictation comes from Omarchy's own tools.
+- **An Amp account** and a personal access token for the bridge (see [Amp token](#amp-token)).
+- **The Amp CLI** (`amp`), recommended. The bridge uses it for the model list, your skills, the Usage tab, and messages to threads that run on your own computers rather than in orbs. Without it, those are missing and Amp's default model starts new threads.
 - **World of Warcraft: Forever** or **WoW Classic Era** (see [Classic Era](#classic-era)), installed with Battle.net: Omarchy's Battle.net (Proton), Battle.net in Faugus Launcher, Lutris or Steam on CachyOS, or the native Mac or Windows app.
 - **Node.js 22** or newer.
 - **Game sound on.** The addon learns about new updates through silent sounds; with sound off it falls back to slower polling.
@@ -31,13 +36,23 @@ Watch and run your [Amp](https://amp.codes) agent threads without leaving the ga
 curl -fsSL https://raw.githubusercontent.com/kroucher/amp-wow/main/install.sh | bash
 ```
 
-It finds World of Warcraft: Forever (or Classic Era) in Omarchy's Battle.net, in the prefixes Faugus Launcher and Lutris recorded, or wherever Battle.net installed it (for anything unusual, add `bash -s -- --wow "/path/to/World of Warcraft"`). It installs the addon into the game, gives the bridge an Amp session limited to reading and running threads, and starts the bridge as the `amp-wow` user service.
+It finds World of Warcraft: Forever (or Classic Era) in Omarchy's Battle.net, in the prefixes Faugus Launcher and Lutris recorded, or wherever Battle.net installed it (for anything unusual, add `bash -s -- --wow "/path/to/World of Warcraft"`). It installs the addon into the game, asks for your [Amp token](#amp-token), and starts the bridge as the `amp-wow` user service.
 
 Then it tells you what to do in the game and waits until the game checks in. The first time, **fully quit and restart World of Warcraft**: the game only finds new addon folders when it starts. After that, updates only need a `/reload`.
 
 To install from a clone instead, run `./install.sh` in it.
 
 On Windows the command is different. See [Windows](#windows).
+
+### Amp token
+
+The bridge reads and runs your threads with a personal access token. The installer asks for one; `amp-wow token` replaces it later.
+
+1. Open [ampcode.com/settings/access-tokens](https://ampcode.com/settings/access-tokens) and create a token.
+2. Give it these scopes: `amp.api:threads.meta:read` and `amp.api:threads.contents:read` (to list and read threads), `amp.api:threads:write` (to send messages and start threads), and `amp.api:threads.meta:write` (to snooze, archive and mark threads read; without it those buttons fail).
+3. Paste it when the installer or `amp-wow token` asks. It isn't shown as you type, and it's saved in `~/.config/amp-wow/token`, readable only by you.
+
+The bridge checks the token with Amp and says which scopes are missing. It warns when a token can do more than it needs, since a token with only these scopes is safer. To use another Amp server, pass `--amp-url URL` to the installer. The token the `amp` CLI signs in with can't be used for this: Amp's API takes only personal access tokens.
 
 ### Update
 
@@ -47,7 +62,7 @@ Run the same install command again:
 curl -fsSL https://raw.githubusercontent.com/kroucher/amp-wow/main/install.sh | bash
 ```
 
-It downloads the latest version, replaces the installed copy and restarts the bridge, keeping your settings, Amp session and machines. Then type `/reload` in game; the installer tells you when an update needs a full game restart instead. To install a specific release, pipe to `AMP_WOW_REF=v0.2.0 bash` instead of `bash`. From a clone, `git pull` and run `./install.sh` again.
+It downloads the latest version, replaces the installed copy and restarts the bridge, keeping your settings and Amp token. Then type `/reload` in game; the installer tells you when an update needs a full game restart instead. To install a specific release, pipe to `AMP_WOW_REF=v0.2.0 bash` instead of `bash`. From a clone, `git pull` and run `./install.sh` again.
 
 ### macOS
 
@@ -68,7 +83,7 @@ Install Node.js 22 first (`winget install OpenJS.NodeJS.LTS`, then open a new Po
 irm https://raw.githubusercontent.com/kroucher/amp-wow/main/install.ps1 | iex
 ```
 
-The installer finds the game wherever Battle.net installed it, and needs no administrator rights. It installs the addon into the game, gives the bridge an Amp session limited to reading and running threads, and registers the bridge as the `amp-wow` task in Task Scheduler. That task starts the bridge each time you sign in. If the game is somewhere unusual, pass its folder:
+The installer finds the game wherever Battle.net installed it, and needs no administrator rights. It installs the addon into the game, asks for your [Amp token](#amp-token), and registers the bridge as the `amp-wow` task in Task Scheduler. That task starts the bridge each time you sign in. If the game is somewhere unusual, pass its folder:
 
 ```powershell
 & ([scriptblock]::Create((irm https://raw.githubusercontent.com/kroucher/amp-wow/main/install.ps1))) --wow "D:\Games\World of Warcraft"
@@ -107,21 +122,23 @@ Classic Era lacks some of Forever's interface, so a few things differ:
 amp-wow uninstall
 ```
 
-This removes the addon and its update folders, its settings in the game, the bridge service (the launch agent on macOS, the logon task on Windows), the bridge's Amp sessions (here and on any machine you added) and its files. On macOS, also turn `node` off under Screen & System Audio Recording: uninstalling can't do that for you.
+This removes the addon and its update folders, its settings in the game, the bridge service (the launch agent on macOS, the logon task on Windows), the bridge's saved Amp token and its files. Revoke the token in [Amp's settings](https://ampcode.com/settings/access-tokens) too: uninstalling can't do that for you. On macOS, also turn `node` off under Screen & System Audio Recording: uninstalling can't do that for you.
 
 ## Using it
 
 - `/amp` opens or closes the window. You can also use the minimap button, the game menu (Esc), or hold both triggers and press Back on a controller.
 - `/amp new` starts a thread, `/amp usage` opens the usage tab, `/amp settings` the settings.
 - `/amp unlock` lets you drag the tracker section somewhere else; Settings → Reset tracker puts it back under your quests.
-- To see threads from another machine on your tailnet, run `amp-wow env add <host>`. It finds the machine's Amp over Tailscale (served over HTTPS, or on Amp's own port 3773) and creates a session for the bridge over SSH. The machine can run the desktop app or a headless `t3 serve`.
+- A new thread starts in an orb for the project you pick, from a fresh checkout. Threads you started elsewhere, on any of your computers, show up on their own.
+- Snoozes and archives go to Amp, so the Amp apps show them too. Settling is the game's own: a settled thread stays in Settled until it gets new work. An idle thread that nobody touched for 72 hours moves to Settled as Inactive, as in Amp's sidebar, unless it's pinned.
+- Amp has no live feed for personal access tokens, so the bridge asks for your thread list every 3 seconds while a thread works or the window is open, every 10 seconds otherwise, and every 30 seconds while the game isn't running. Transcripts are read only for the open thread and busy ones, and Amp answers "unchanged" for a transcript nobody wrote to.
 
 ## Commands
 
 ```bash
 amp-wow status         # what the bridge sees: Amp, the game, the screen link, the addon
 amp-wow status --log   # the same, with recent log lines
-amp-wow env            # other machines shown in game (add <host> / remove <name>)
+amp-wow token          # give the bridge a new Amp token (--stdin to pipe one in)
 amp-wow uninstall      # remove everything (see above)
 ```
 
@@ -143,7 +160,7 @@ Addons can't open network connections or read files, so the addon and the bridge
 | Bridge → game | Load-on-demand "slot" addons. The game reads a slot's Lua from disk when it loads, so the bridge writes a fresh snapshot there first. |
 | "New data" signal | Large silent sound files the bridge fills or empties. The game re-reads big sounds every time it plays them, so the addon knows when to load the next slot. |
 
-The bridge talks to Amp over the same WebSocket API its apps use. Details, measurements and design decisions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The bridge talks to [Amp's External API](https://ampcode.com/api/v2/openapi.json) with your personal access token, and to the `amp` CLI for models, skills and usage. Details, measurements and design decisions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 - **The strip is encrypted.** Streams and recordings show it, so every frame is encrypted and authenticated (ChaCha20 and HMAC-SHA-256) with a key only the bridge and your addon have. To anyone else it's noise, and the bridge ignores anything it can't authenticate.
 - **Addon managers.** WowUp shows a single "Amp" entry. Leave the `AmpCode_S###` folders alone: the addon needs them.

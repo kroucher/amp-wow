@@ -61,6 +61,19 @@ data.ack = { ui = ns.ui, seq = ns.Transport.stripSeq }
 -- what it carries. Without them every snapshot counts as complete, as an older bridge's
 -- did; the test below drives the "this part is unchanged" path with its own hashes.
 data.x = nil
+-- The controls Amp's API can't drive (stop, a thread's model, approvals) are checked on
+-- their own below; until then the addon is driven as if the bridge could do them all.
+data.bridge = data.bridge or {}
+data.bridge.cant = nil
+-- Amp's thread list doesn't say which model a thread runs on, so give the threads one
+-- from the snapshot's list for the model picker checks.
+local firstGroup = data.models and data.models.g and data.models.g[1]
+local firstProvider = firstGroup and firstGroup.p and firstGroup.p[1]
+if firstProvider then
+	for _, th in ipairs(data.threads or {}) do
+		if not th.mi then th.mi, th.m = firstProvider.i, firstProvider.m[1].s end
+	end
+end
 data.gen = data.gen + 1
 data.nextSig = sig + 1
 ns.Transport:Apply(data)
@@ -243,17 +256,13 @@ else
 	check(false, "the reasoning picker shows for " .. pick.label)
 end
 do
-	local wt
-	for _, cb in ipairs(ns.Settings.checks or {}) do if cb.key == "newWorktree" then wt = cb end end
-	check(wt and not wt:GetChecked(), "worktree is a setting, off by default")
-	wt:Click() -- a check button toggles itself, then the handler stores it
-	check(ns.db.settings.newWorktree == true, "ticking the setting remembers worktree threads")
+	for _, cb in ipairs(ns.Settings.checks or {}) do check(cb.key ~= "newWorktree", "no worktree setting: Amp starts each thread from a fresh checkout") end
 	ns.Main.composer._text = "Build a thing"
 	ns.Main:Send()
 	local pickI, pickS = ns.Store.SplitModelKey(pick.value)
-	check(ns.Transport:Payload():find("Build a thing\031" .. pickI .. "\031" .. pickS .. "\031" .. (level or "") .. "\0311", 1, true) ~= nil, "the worktree setting rides along with the new thread")
-	wt:Click()
-	check(ns.db.settings.newWorktree == false, "unticking stops worktree threads")
+	local sent = "Build a thing\031" .. pickI .. "\031" .. pickS .. "\031" .. (level or "")
+	check(ns.Transport:Payload():find(sent, 1, true) ~= nil, "the picked model and level ride along with the new thread")
+	check(ns.Transport:Payload():find(sent .. "\0311", 1, true) == nil, "and no worktree flag")
 end
 ns.Transport:Apply({ gen = data.gen + 2, results = { { id = ns.Main.pendingNew, ok = true, open = firstThread.id } }, threads = data.threads, projects = data.projects, bridge = data.bridge, usage = data.usage, ack = { ui = ns.ui, seq = ns.Transport.stripSeq } })
 check(ns.Main.mode == "thread" and ns.viewId == firstThread.id, "result opened the new thread")
@@ -524,9 +533,41 @@ data.gen = data.gen + 1
 for _, th in ipairs(data.threads) do if th.id == ns.viewId then th.run = nil end end
 ns.Transport:Apply(data)
 check(not ns.Main.frame.Bar.Stop:IsEnabled(), "waiting between runs has nothing to stop")
+
+-- What Amp's API can't do: the bridge says so, and the game hides or explains those
+-- controls instead of offering buttons that fail.
 data.gen = data.gen + 1
+data.bridge.cant = { stop = true, model = true, approve = true, worktree = true }
+for _, th in ipairs(data.threads) do if th.id == ns.viewId then th.s = "working" th.run = true th.l = "Running tests" end end
+ns.Transport:Apply(data)
+ns.Main:Refresh()
+check(not ns.Main.frame.Bar.Stop:IsEnabled(), "a run Amp can't stop leaves Stop off")
+check(not hdr.Model:IsShown(), "no model picker for a thread Amp keeps on its model")
+if firstGroup and firstGroup.c then
+	local saved
+	for _, th in ipairs(data.threads) do if th.id == ns.viewId then saved = { th.mi, th.m } th.mi, th.m = nil, nil end end
+	data.gen = data.gen + 1
+	ns.Transport:Apply(data)
+	check(ns.Store:Commands(ns.Main:NextProvider()) == firstGroup.c, "a thread that names no model still offers the skills every model shares")
+	for _, th in ipairs(data.threads) do if th.id == ns.viewId then th.mi, th.m = saved[1], saved[2] end end
+end
+data.gen = data.gen + 1
+for _, th in ipairs(data.threads) do if th.id == ns.viewId then th.s = "input" th.run = nil th.l = nil end end
+data.view.pending = { id = "ap2", kind = "approval", what = "Run a command", detail = "rm -rf build", ext = true }
+ns.Transport:Apply(data)
+found = {}
+for _, r in ipairs(ns.Transcript.scrollBox._rows) do
+	if r.ed.label == "Approve" or r.ed.label == "Decline" then found.button = true end
+	if r.ed.text and r.ed.text:find("rm -rf build", 1, true) and r.ed.text:find("Amp app", 1, true) then found.note = true end
+end
+check(found.note and not found.button, "an approval the bridge can't give points to the Amp app, without buttons")
+data.gen = data.gen + 1
+data.bridge.cant = nil
+data.view.pending = nil
 for _, th in ipairs(data.threads) do if th.id == ns.viewId then th.s = "open" th.l = nil end end
 ns.Transport:Apply(data)
+ns.Main:Refresh()
+check(hdr.Model:IsShown(), "the model picker comes back for a bridge that can switch models")
 
 -- Notices wait during combat
 _G.InCombatLockdown = function() return true end
@@ -1039,7 +1080,7 @@ do
 	local insetTop
 	for _, pt in ipairs(ns.Transcript.inset._points) do if pt[1] == "TOPLEFT" then insetTop = pt[2] end end
 	check(insetTop == bar, "the conversation hangs under the bar")
-	check(plain(bar.Kids:GetText()) == "Subagents (31) · 1 needs you", "Kids counts the children and how many need you: " .. plain(bar.Kids:GetText()))
+	check(plain(bar.Kids:GetText()) == "Sub-threads (31) · 1 needs you", "Kids counts the children and how many need you: " .. plain(bar.Kids:GetText()))
 
 	bar.Kids:Click()
 	local l = ns.UI.ListOpen()
@@ -1054,7 +1095,7 @@ do
 
 	ShowFamily(ChildFamily(5))
 	check(bar.Up:IsShown() and bar.Up:IsEnabled() and not bar.Kids:IsShown(), "a subagent's bar links to its parent")
-	check(plain(bar.Up.Text:GetText()) == "Started by: Refactor the slot writer" and plain(bar.Up.Status:GetText()) == "Working", "Up names the parent and its status")
+	check(plain(bar.Up.Text:GetText()) == "Part of: Refactor the slot writer" and plain(bar.Up.Status:GetText()) == "Working", "Up names the parent and its status")
 	check(f.Subtitle:GetText() == "Child 5" and hdr.Text:GetText():find("Settled", 1, true), "the child's header fills in from its own row")
 	check(not hdr.Action:IsShown() and not hdr.Snooze:IsShown() and not hdr.Archive:IsShown() and not hdr.Model:IsShown() and not hdr.Effort:IsShown(), "a subagent's header has no Settle, Snooze or model picker: the thread that started it runs it")
 	bar.Up:Click()
@@ -1062,6 +1103,8 @@ do
 	check(plain(hdr.Text:GetText()) == "Working  ·  Loading…", "with its status, loading: " .. plain(hdr.Text:GetText()))
 
 	for _, case in ipairs({
+		{ up = { id = FAMILY_PARENT, t = "Base", s = "open", k = "child" }, text = "Started by: Base" },
+		{ up = { t = "Base", k = "child" }, text = "Started by: Base", off = true },
 		{ up = { id = FAMILY_PARENT, t = "Base", s = "open", k = "fork" }, text = "Forked from: Base" },
 		{ up = { id = FAMILY_PARENT, t = "Base", s = "open", k = "side" }, text = "Side chat of: Base" },
 		{ up = { id = "e1~sender", t = "Base", s = "open", k = "sent", env = "laptop" }, text = "Sent from laptop: Base" },
@@ -1077,6 +1120,7 @@ do
 		for n, k in ipairs(kinds) do kids[n] = { k = k, s = statuses[n] } end
 		return plain(ns.Family.KidsLabel(kids))
 	end
+	check(label({ "child", "child" }, { "open", "working" }) == "Threads it started (2) · 1 working", "Kids names threads this one started")
 	check(label({ "fork", "fork" }, { "open", "settled" }) == "Forks (2)", "Kids names forks")
 	check(label({ "side" }, { "working" }) == "Side chats (1) · 1 working", "Kids names side chats, with how many are working")
 	check(label({ "sent", "sent" }, { "input", "plan" }) == "Sent to other computers (2) · 2 need you", "Kids names threads sent away, with how many need you")
@@ -1434,8 +1478,8 @@ end
 -- doesn't replace it, in the window or in the tracker.
 do
 	local bridge, thread = ns.Store.data.bridge, ns.Store.data.threads[1]
-	local t3, status, tracker = bridge.t3, thread.s, ns.db.settings.tracker
-	bridge.t3, thread.s, ns.db.settings.tracker = "offline", "working", true
+	local amp, status, tracker = bridge.amp, thread.s, ns.db.settings.tracker
+	bridge.amp, thread.s, ns.db.settings.tracker = "offline", "working", true
 	ns.Transport:Send("ping")
 	Stub.now = Stub.now + 9
 	UpdateWithoutAnswer()
@@ -1444,10 +1488,10 @@ do
 	for _, line in ipairs(ns.Tracker.frame.Lines) do
 		if line:IsShown() and not line.thread and (line.Title:GetText() or ""):find("Connection lost", 1, true) then lost = true end
 	end
-	check(ns.Transport:BridgeState() == "t3offline" and lost and ns.Main:StatusLine():find("Amp is offline", 1, true) ~= nil,
+	check(ns.Transport:BridgeState() == "ampoffline" and lost and ns.Main:StatusLine():find("Amp is offline", 1, true) ~= nil,
 		"with Amp offline, an unanswered strip leaves the tracker's Connection lost and the status line as they were")
 	ns.Transport:Acknowledge(ns.Transport.stripSeq)
-	bridge.t3, thread.s, ns.db.settings.tracker = t3, status, tracker
+	bridge.amp, thread.s, ns.db.settings.tracker = amp, status, tracker
 	ns.Tracker:Refresh()
 end
 
@@ -1703,7 +1747,7 @@ do
 		if b.id == "notices" and (b.Wash._shown ~= false or b.Bar._shown ~= false) then noticesMarked = true end
 	end
 	check(voiceMarked and not noticesMarked, "the open settings section carries the accent")
-	ns.Settings.search:SetText("worktree")
+	ns.Settings.search:SetText("steer")
 	ns.Settings.search:GetScript("OnTextChanged")(ns.Settings.search)
 	local shown = 0
 	for _, row in ipairs(ns.Settings.rows) do if row:IsShown() then shown = shown + 1 end end

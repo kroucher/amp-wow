@@ -13,8 +13,10 @@ local KIDS_MIN_W, KIDS_MAX_W = 110, 260
 ---------------------------------------------------------------------------
 -- Wording
 
-local UP_LEAD = { sub = "Started by:", fork = "Forked from:", side = "Side chat of:" }
-local KIDS_NOUN = { sub = "Subagents", fork = "Forks", side = "Side chats", sent = "Sent to other computers" }
+-- `child`: a thread of its own that another started (Amp's create_thread, Puck, a
+-- plugin); `sub`: part of its main thread's work.
+local UP_LEAD = { sub = "Part of:", child = "Started by:", fork = "Forked from:", side = "Side chat of:" }
+local KIDS_NOUN = { sub = "Sub-threads", child = "Threads it started", fork = "Forks", side = "Side chats", sent = "Sent to other computers" }
 
 local function StatusWord(s)
 	if not s then return "" end
@@ -193,7 +195,7 @@ function F:Refresh()
 		else
 			b.Text:SetText(ns.Color("grey", lead .. " " .. up.t))
 			b.Status:SetText("")
-			b.tip = "It came from a computer the bridge doesn't know. Add that computer with amp-wow env add on your desktop to open it here."
+			b.tip = "It came from a thread your Amp token can't see, such as one in another workspace."
 		end
 		b.title = up.t
 		b:ClearAllPoints()
