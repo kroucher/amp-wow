@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 // Fake home with Wine prefixes, set before wow.js reads it.
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-home-'));
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-home-'));
 process.env.HOME = home;
 process.env.USERPROFILE = home; // what os.homedir() reads on Windows
 delete process.env.WINEPREFIX;
@@ -107,7 +107,7 @@ test("finds prefixes Faugus Launcher and Lutris recorded, and counts a prefix's 
 
 test("finds Forever on macOS from Battle.net's records and /Applications", () => {
   reset();
-  const sys = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-sys-'));
+  const sys = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-sys-'));
   const mac = (opts) => findAny({ platform: 'darwin', system: sys, ...opts });
   touch(path.join(sys, 'Applications/Battle.net.app/Contents/Info.plist'));
   assert.deepEqual(mac().gameDirs, []);
@@ -125,7 +125,7 @@ test("finds Forever on macOS from Battle.net's records and /Applications", () =>
 
 test("finds Forever on Windows from Battle.net's records, its default install folder and Program Files", () => {
   reset();
-  const sys = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-sys-'));
+  const sys = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-sys-'));
   const win = () => findAny({ platform: 'win32', system: sys });
   touch(path.join(sys, 'c/Program Files (x86)/Battle.net/Battle.net.exe'));
   assert.deepEqual(win().gameDirs, []);

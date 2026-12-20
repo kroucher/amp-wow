@@ -1,0 +1,17 @@
+<Bindings>
+	<Binding name="AMPCODE_TOGGLE" header="AMPCODE" category="ADDONS">
+		AmpCode_Binding("toggle")
+	</Binding>
+	<Binding name="AMPCODE_NEW" category="ADDONS">
+		AmpCode_Binding("new")
+	</Binding>
+	<Binding name="AMPCODE_TALK" runOnUp="true" category="ADDONS">
+		AmpCode_Binding("talk", keystate)
+	</Binding>
+	<Binding name="AMPCODE_READ" category="ADDONS">
+		AmpCode_Binding("read")
+	</Binding>
+	<Binding name="AMPCODE_HUSH" category="ADDONS">
+		AmpCode_Binding("hush")
+	</Binding>
+</Bindings>

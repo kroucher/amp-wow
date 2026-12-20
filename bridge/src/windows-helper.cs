@@ -1,7 +1,7 @@
 // The bridge's Windows helper. windows.js starts Windows PowerShell 5.1 with
 //
 //   Add-Type -LiteralPath <this file> -ReferencedAssemblies System.Drawing,System.Web.Extensions
-//   [T3CodeWow.Helper]::Run()
+//   [AmpCodeWow.Helper]::Run()
 //
 // so this is compiled on the player's PC each time the bridge starts, by the compiler
 // inside .NET Framework 4.x, which ships with Windows 10 and 11. That compiler stops at
@@ -33,7 +33,7 @@
 //   via:   "screen" | "window", how grab read the pixels.
 //
 // All positions and sizes are physical pixels of the whole desktop. The helper exits
-// with code 0 when stdin closes, and when the bridge's process (T3WOW_PARENT_PID) is
+// with code 0 when stdin closes, and when the bridge's process (AMPWOW_PARENT_PID) is
 // gone. Anything written to stderr is for people: windows.js puts it in its error
 // message.
 
@@ -49,7 +49,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-namespace T3CodeWow {
+namespace AmpCodeWow {
   public static class Helper {
     [StructLayout(LayoutKind.Sequential)] struct FILETIME { public uint Low, High; }
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
@@ -151,7 +151,7 @@ namespace T3CodeWow {
     /// notice.
     static void WatchParent() {
       int pid;
-      if (!int.TryParse(Environment.GetEnvironmentVariable("T3WOW_PARENT_PID"), out pid)) return;
+      if (!int.TryParse(Environment.GetEnvironmentVariable("AMPWOW_PARENT_PID"), out pid)) return;
       Thread watcher = new Thread(delegate() {
         try {
           Process.GetProcessById(pid).WaitForExit();

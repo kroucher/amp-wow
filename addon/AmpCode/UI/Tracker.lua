@@ -1,4 +1,4 @@
--- A "T3 Code" section beside the objective tracker: what's running, what needs
+-- A "Amp" section beside the objective tracker: what's running, what needs
 -- you, and what just finished. Click a line to open that thread. Classic keeps
 -- the tracker's own header. Modern is a card on the window's ground, in the
 -- theme's colors: a blue bar while a thread works, orange when it needs you.
@@ -17,7 +17,7 @@ local WIDTH = 260
 -- "All Objectives" header when that's collapsed, or in the tracker's place when the
 -- tracker has nothing to show. It only anchors to the tracker and never runs inside
 -- it, so the tracker's secure quest-item buttons stay untouched. Dragging it (after
--- /t3 unlock) gives it a spot of its own; "Reset tracker" in Settings brings it back.
+-- /amp unlock) gives it a spot of its own; "Reset tracker" in Settings brings it back.
 local function AttachState()
 	local p = ns.db.settings.trackerPoint
 	if p then return "custom" end
@@ -165,7 +165,7 @@ end
 
 function K:Create()
 	if self.frame then return end
-	local f = CreateFrame("Frame", "T3CodeTracker", UIParent)
+	local f = CreateFrame("Frame", "AmpCodeTracker", UIParent)
 	f:SetSize(WIDTH, 40)
 	f:SetFrameStrata("LOW")
 	f:SetClampedToScreen(true)
@@ -196,7 +196,7 @@ function K:Create()
 			self.MinimizeButton:SetNormalAtlas(c and "common-button-list-plus" or "common-button-list-minus")
 		end
 	end
-	header.Text:SetText("T3 Code")
+	header.Text:SetText("Amp")
 	header:EnableMouse(true)
 	header:RegisterForDrag("LeftButton")
 	header:SetScript("OnDragStart", function()
@@ -253,9 +253,9 @@ function K:EnsureModern()
 	band:SetScript("OnMouseUp", function(_, button)
 		if button == "LeftButton" and ns.db.settings.trackerLocked then ns.Main:Toggle() end
 	end)
-	local label = band:CreateFontString(nil, "ARTWORK", "T3ModernBodyBold")
+	local label = band:CreateFontString(nil, "ARTWORK", "AmpModernBodyBold")
 	label:SetPoint("LEFT", 10, 0)
-	label:SetText("T3 Code")
+	label:SetText("Amp")
 	local chevron = CreateFrame("Button", nil, band)
 	chevron:SetSize(16, 16)
 	chevron:SetPoint("RIGHT", -4, 0)
@@ -327,8 +327,8 @@ local function StyleModern(b, theme)
 	b.Sub:ClearAllPoints()
 	b.Sub:SetPoint("TOPLEFT", b.Title, "BOTTOMLEFT", 0, -1)
 	b.Sub:SetPoint("RIGHT", -10, 0)
-	Flat(b.Title, "T3ModernBody")
-	Flat(b.Sub, "T3ModernSmallDim")
+	Flat(b.Title, "AmpModernBody")
+	Flat(b.Sub, "AmpModernSmallDim")
 	b.flat = true
 	Theme.SetText(b.Title, theme.text)
 	Theme.SetText(b.Sub, theme.muted)
@@ -369,7 +369,7 @@ function K:Refresh(resetPosition)
 	if state == "exhausted" then
 		notice = { text = "Live updates paused", sub = "Click to /reload", action = function() ReloadUI() end }
 	elseif #entries > 0 and (state == "stale" or state == "t3offline") then
-		notice = { text = "Connection lost", sub = state == "stale" and "Is t3code-wow running?" or "T3 Code is offline" }
+		notice = { text = "Connection lost", sub = state == "stale" and "Is amp-wow running?" or "Amp is offline" }
 	end
 
 	if #entries == 0 and not notice and not s.trackerAlways then

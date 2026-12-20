@@ -269,39 +269,39 @@ end
 -- bold only for what is selected and for titles. Each is a font object of ours,
 -- colored from the theme, so no text keeps the game's white on a light theme.
 local FONTS = {
-	T3ModernCaption = { size = 10, ink = "muted" },
-	T3ModernSmall = { size = 11, ink = "text" },
-	T3ModernSmallDim = { size = 11, ink = "muted" },
-	T3ModernSmallFaint = { size = 11, ink = "faint" },
-	T3ModernSmallAccent = { size = 11, ink = "accent" },
-	T3ModernSmallGreen = { size = 11, ink = "green" },
-	T3ModernBody = { size = 12, ink = "text" },
-	T3ModernBodyDim = { size = 12, ink = "muted" },
-	T3ModernBodyAccent = { size = 12, ink = "accent" },
-	T3ModernBodyBold = { size = 12, ink = "text", bold = true },
-	T3ModernSubtitle = { size = 13, ink = "text" },
-	T3ModernTitle = { size = 14, ink = "text", bold = true },
-	T3ModernHeading = { size = 16, ink = "text", bold = true },
+	AmpModernCaption = { size = 10, ink = "muted" },
+	AmpModernSmall = { size = 11, ink = "text" },
+	AmpModernSmallDim = { size = 11, ink = "muted" },
+	AmpModernSmallFaint = { size = 11, ink = "faint" },
+	AmpModernSmallAccent = { size = 11, ink = "accent" },
+	AmpModernSmallGreen = { size = 11, ink = "green" },
+	AmpModernBody = { size = 12, ink = "text" },
+	AmpModernBodyDim = { size = 12, ink = "muted" },
+	AmpModernBodyAccent = { size = 12, ink = "accent" },
+	AmpModernBodyBold = { size = 12, ink = "text", bold = true },
+	AmpModernSubtitle = { size = 13, ink = "text" },
+	AmpModernTitle = { size = 14, ink = "text", bold = true },
+	AmpModernHeading = { size = 16, ink = "text", bold = true },
 }
 Theme.FONTS = FONTS
 
 -- The game's font templates the window uses, and the kit font that stands in for
 -- each. The game's gold (Normal) is the accent; Disable is the dim text.
 local STAND_IN = {
-	GameFontHighlight = "T3ModernBody",
-	GameFontHighlightSmall = "T3ModernSmall",
-	GameFontHighlightMedium = "T3ModernSubtitle",
-	GameFontNormal = "T3ModernBodyAccent",
-	GameFontNormalSmall = "T3ModernSmallAccent",
-	GameFontNormalMed2 = "T3ModernTitle",
-	GameFontNormalLarge = "T3ModernTitle",
-	Game15Font_Shadow = "T3ModernTitle",
-	GameFontDisable = "T3ModernBodyDim",
-	GameFontDisableSmall = "T3ModernSmallDim",
-	GameFontGreenSmall = "T3ModernSmallGreen",
-	ObjectiveTrackerHeaderFont = "T3ModernBodyBold",
-	ObjectiveTrackerLineFont = "T3ModernSmallDim",
-	ChatFontNormal = "T3ModernBody",
+	GameFontHighlight = "AmpModernBody",
+	GameFontHighlightSmall = "AmpModernSmall",
+	GameFontHighlightMedium = "AmpModernSubtitle",
+	GameFontNormal = "AmpModernBodyAccent",
+	GameFontNormalSmall = "AmpModernSmallAccent",
+	GameFontNormalMed2 = "AmpModernTitle",
+	GameFontNormalLarge = "AmpModernTitle",
+	Game15Font_Shadow = "AmpModernTitle",
+	GameFontDisable = "AmpModernBodyDim",
+	GameFontDisableSmall = "AmpModernSmallDim",
+	GameFontGreenSmall = "AmpModernSmallGreen",
+	ObjectiveTrackerHeaderFont = "AmpModernBodyBold",
+	ObjectiveTrackerLineFont = "AmpModernSmallDim",
+	ChatFontNormal = "AmpModernBody",
 }
 
 -- The font files: JetBrains Mono, Omarchy's default monospace (Media/fonts, under
@@ -355,7 +355,7 @@ function Theme.Font(template)
 		return template
 	end
 	if FONTS[template] then return template end
-	return STAND_IN[template] or "T3ModernBody"
+	return STAND_IN[template] or "AmpModernBody"
 end
 
 ---------------------------------------------------------------------------

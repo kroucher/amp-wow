@@ -32,7 +32,7 @@ Store.PARTS = {
 	{ field = "fam", letter = "f", key = "familyKey" },
 }
 
--- As T3 Code's sidebar: a thread that needs you (an answer, an approval, a plan to
+-- As Amp's sidebar: a thread that needs you (an answer, an approval, a plan to
 -- review) is listed with Open at the top, and Working holds only what's running or
 -- waiting on something else.
 local GROUP_OF = {
@@ -85,7 +85,7 @@ function Store:Apply(data)
 		for _, part in ipairs(Store.PARTS) do self[part.key] = "gen:" .. self.applied end
 	end
 	if type(data.models) == "table" and type(data.models.g) == "table" then
-		-- Flattened per machine, in T3's order: { i, s, l, p = provider, r = levels }.
+		-- Flattened per machine, in Amp's order: { i, s, l, p = provider, r = levels }.
 		local models, commands = {}, {}
 		for _, g in ipairs(data.models.g) do
 			local list, byInstance = {}, {}
@@ -225,7 +225,7 @@ end
 
 -- Choices for a model picker on machine `env`, in groups under header rows: the
 -- models its latest threads used first (a short reach on a controller), then each
--- provider's models in T3's order. `current` is listed even when it's no longer
+-- provider's models in Amp's order. `current` is listed even when it's no longer
 -- offered (a legacy model, say). Rows inside a provider group show just the model;
 -- the button always shows the provider too.
 function Store:ModelOptions(env, current)
@@ -273,7 +273,7 @@ function Store:ModelOptions(env, current)
 	return options
 end
 
--- A model's reasoning levels as picker choices, plus the one T3 uses by default.
+-- A model's reasoning levels as picker choices, plus the one Amp uses by default.
 -- nil when the model has none.
 function Store:EffortOptions(env, key)
 	local m = Find(self, env, key)
@@ -420,7 +420,7 @@ function ns.Speak(text, threadId, messageIndex)
 		SetReading({ voice = "game", key = key, before = ns.GameUtterances() })
 		return true
 	end
-	ns.Print("No text-to-speech voice is available. Pick one in T3 Code settings.")
+	ns.Print("No text-to-speech voice is available. Pick one in Amp settings.")
 	return false
 end
 

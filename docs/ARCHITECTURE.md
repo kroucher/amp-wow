@@ -1,13 +1,13 @@
 # Architecture
 
 ```
- WoW: Forever (Wine, macOS, Windows)                   t3code-wow bridge (Node, user service)
+ WoW: Forever (Wine, macOS, Windows)                   amp-wow bridge (Node, user service)
  ┌──────────────────────────────┐   pixels   ┌────────────────────────────────────────┐
- │ T3Code addon                 │──────────▶│ capture.js  reads the strip's pixels    │
+ │ AmpCode addon                 │──────────▶│ capture.js  reads the strip's pixels    │
  │  Transport.lua  strip, queue │            │ bridge.js   commands, pacing, snapshots │
- │  Store.lua      snapshot     │◀──────────│ slots.js    Inbox.lua into T3Code_S###  │
+ │  Store.lua      snapshot     │◀──────────│ slots.js    Inbox.lua into AmpCode_S###  │
  │  UI/*           window,      │   files    │             Signals/NNNNN.wav           │
- │                 tracker, pad │            │ t3.js       WebSocket RPC to T3 Code ───┼──▶ T3 Code server
+ │                 tracker, pad │            │ t3.js       WebSocket RPC to Amp ───┼──▶ Amp server
  └──────────────────────────────┘            │ voice.js    speech, dictation           │
                                               └────────────────────────────────────────┘
 ```
@@ -32,16 +32,16 @@ Measured on live Forever 1.60.1 clients (TOC 16001) by
 
 The addon runs in WoW: Forever (TOC 16001) and WoW Classic Era (TOC 11509). Battle.net installs each in its own folder under World of Warcraft (`_forever_`, `_classic_era_`), and `FLAVORS` in `wow.js` lists them. The installer prefers Forever when both are there, and `--wow` picks a folder. The bridge watches only the client of the version it was installed into: `Wow.exe` or `WowClassic.exe` under Wine and on Windows (or their `-arm64` builds), and the app bundle in that folder on macOS.
 
-The addon's TOC lists both interface versions (`## Interface: 16001, 11509`). A slot's TOC carries only the version of the game it was installed into, so Forever's slots keep the fingerprint described under "slots and signals" below. Classic Era's slots share a fingerprint of their own, which also matches nothing on CurseForge: a WowUp-CF rescan of Classic Era with all 1,200 slots installed showed one "T3 Code" entry and no slot.
+The addon's TOC lists both interface versions (`## Interface: 16001, 11509`). A slot's TOC carries only the version of the game it was installed into, so Forever's slots keep the fingerprint described under "slots and signals" below. Classic Era's slots share a fingerprint of their own, which also matches nothing on CurseForge: a WowUp-CF rescan of Classic Era with all 1,200 slots installed showed one "Amp" entry and no slot.
 
 Classic Era runs the same modern client, and the strip, slots and bells work there as on Forever (checked in game on one Mac with Classic Era 1.15.9). Its interface lacks a few things Forever has, which the addon handles where it uses them:
 
 - **`LargeSideTabButtonTemplate`.** Creating a frame from a template the client lacks errors, so the classic look's side tabs fall back to buttons drawn with the spellbook's tab textures.
 - **`INPUT_DEVICE_INTERFACE_TRANSITION`.** Registering an unknown event errors too, so `ns:RegisterEvent` can mark an event optional and skip it where it's missing. Other unknown events still error.
 - **`Game15Font_Shadow`** and the objective tracker's fonts. `Theme.Font` uses `GameFontHighlightMedium` for group headers. The tracker chooses its own fallback fonts.
-- **The objective tracker.** Classic Era has no `ObjectiveTrackerFrame`, so the T3 Code section stands on its own spot on the screen until it's dragged.
+- **The objective tracker.** Classic Era has no `ObjectiveTrackerFrame`, so the Amp section stands on its own spot on the screen until it's dragged.
 
-`T3_STUB_FLAVOR=classic_era` runs the headless smoke test against a stub without these, which errors where the client would.
+`AMP_STUB_FLAVOR=classic_era` runs the headless smoke test against a stub without these, which errors where the client would.
 
 ## Game → bridge: the strip
 
@@ -58,13 +58,13 @@ frames (all of them, once the addon has its keys) carry
 nonce(12)  ChaCha20(records)  HMAC-SHA-256(version, seq, nonce, ciphertext)[0..8]
 ```
 
-- The bridge makes a random master key per install (`~/.local/state/t3code-wow/strip.key`,
+- The bridge makes a random master key per install (`~/.local/state/amp-wow/strip.key`,
   mode 0600) and derives an encryption key and a MAC key from it. Both go into every
   snapshot it writes to the slots. Slot files are never on screen. Windows has no file
   modes, so there the key relies on the profile folder, which other standard accounts
   can't open.
 - The addon keeps the keys in file-local variables in `Transport.lua`. They aren't on
-  the exported `T3Code` table and aren't saved. The slot global is cleared on load.
+  the exported `AmpCode` table and aren't saved. The slot global is cleared on load.
 - Nonces are a per-load prefix (time and random bytes) plus a counter, and a frame is
   re-sealed only when its content changes.
 - Version 1 (plaintext) frames are only ever a bare hello with no thread id. The addon
@@ -81,7 +81,7 @@ nonce(12)  ChaCha20(records)  HMAC-SHA-256(version, seq, nonce, ciphertext)[0..8
 
 This keeps out viewers and anything else that can draw on the screen. It can't stop
 another addon in the same game: addons share one Lua state, so a malicious addon could
-drive T3 Code's UI directly. Only install addons you trust.
+drive Amp's UI directly. Only install addons you trust.
 
 The frame is packed into 3-bit cells. Each cell is a 3×3-pixel square with R, G and B
 each fully on or off. The strip is 160 cells per row and up to 40 rows (about 2.4 KB),
@@ -107,7 +107,7 @@ C  id  verb  args…                      (one per queued command)
 
 - `session` is persistent (SavedVariables). `ui` is new every load, so the bridge can
   tell a `/reload` happened.
-- `modelsHash` is the hash of the model list the addon holds (empty until it has one). The bridge sends the list (tens of KB with many commands and skills: at most 200 per provider, descriptions cut to 60 characters) only while this differs from its own, so it costs one publish after a `/reload` or a change in T3 Code instead of every publish.
+- `modelsHash` is the hash of the model list the addon holds (empty until it has one). The bridge sends the list (tens of KB with many commands and skills: at most 200 per provider, descriptions cut to 60 characters) only while this differs from its own, so it costs one publish after a `/reload` or a change in Amp instead of every publish.
 - `listHash`, `projectsHash`, `viewHash` and `familyHash` are the hashes of the thread list, the project list, the transcript and the open thread's family the addon holds (empty until it has one). The bridge leaves the project list, the transcript (up to 60 KB) and the family out of a publish while they still match, and names them in the snapshot's `same` field (`p`, `v`, `f`) so the addon keeps them. Only a part the snapshot actually carried is recorded, and the bridge stops trusting a hash as soon as it publishes a different part, so a part can be repeated but never dropped. `PARTS` in `bridge.js` and `Store.PARTS` in the addon list these parts in the hello's order.
 - The addon queues a command only if it would still fit beside the hello after the hello grows: another thread opened (a subagent's id is about 125 characters) and every hash filled in. A command that didn't fit would never go, and would hold up the commands behind it.
 - `flags`:
@@ -118,7 +118,7 @@ C  id  verb  args…                      (one per queued command)
   - `s`: sound signals unavailable
 - Verbs:
   - `send`, `new`, `stop`
-  - `model` (`threadId instanceId model [effort]`). `new` takes the same `instanceId model [effort]` after its text; without a model T3 Code's own default applies, and an empty `instanceId model` with an `effort` sets only the reasoning level on that default. `effort` is a level id from the model's list (`low`, `high`, …); without it the thread keeps the options last used with that model. `new` ends with an optional `worktree` (`1`): the thread starts in its own git worktree, a branch of its own based on the project's current checkout, named by T3 Code
+  - `model` (`threadId instanceId model [effort]`). `new` takes the same `instanceId model [effort]` after its text; without a model Amp's own default applies, and an empty `instanceId model` with an `effort` sets only the reasoning level on that default. `effort` is a level id from the model's list (`low`, `high`, …); without it the thread keeps the options last used with that model. `new` ends with an optional `worktree` (`1`): the thread starts in its own git worktree, a branch of its own based on the project's current checkout, named by Amp
   - `settle`, `unsettle`, `archive`, `read`
   - `approve`, `answer`
   - `speak`, `say`, `hush`, `dictate`
@@ -131,24 +131,24 @@ sequence number, usually in under a second. If nothing answers for 20 s, it hide
 retries with backoff. Updates can keep arriving while the bridge can't read the strip,
 so the window would look connected while nothing the player clicks arrives. Once the
 strip has gone 8 s without an answer, and an update has arrived since it went up, which
-shows the bridge is running, the window's status line says T3 Code can't hear the game,
+shows the bridge is running, the window's status line says Amp can't hear the game,
 with what to check, until an answer comes. Without such an update the bridge may just
-have stopped, and the window says so once its updates go stale. While T3 Code itself is offline,
+have stopped, and the window says so once its updates go stale. While Amp itself is offline,
 the window and the tracker say that instead.
 
 **macOS.** The bridge finds the game window in CoreGraphics' window list (through a JXA script run by `osascript`, so there's nothing to compile) and captures the corner with `screencapture -R`, which returns physical pixels on a Retina display. The strip can start below the window's top: under a windowed game's title bar, or below the notch of a MacBook display in fullscreen. So the decoder searches 40 extra points down instead of guessing either height. Both tools run as the bridge, which needs the Screen Recording permission; the bridge asks for it when it starts.
 
-**KDE Plasma.** KWin doesn't implement wlroots' screencopy, so `grim` can't read it. The bridge uses KWin's D-Bus API through `busctl` (part of systemd): `org.kde.krunner1.Match` on `/WindowsRunner` lists windows captioned "World of Warcraft", `getWindowInfo` gives each one's frame geometry, pid, desktops and minimized state, and `org.kde.KWin.ScreenShot2.CaptureArea` writes the corner's raw pixels (a QImage format KWin names in its reply) into a pipe the bridge passes as fd 3. It asks for native resolution so the cells aren't resampled on a scaled display, and searches 40 pixels down for a windowed game's title bar, as on macOS. Screenshots use `CaptureWindow`, which renders the window even while it's covered. On KWin 6.8 these calls work without the `X-KDE-DBUS-Restricted-Interfaces` grant that Spectacle's desktop file carries; if a later KWin refuses them, the error shows in `t3code-wow status`.
+**KDE Plasma.** KWin doesn't implement wlroots' screencopy, so `grim` can't read it. The bridge uses KWin's D-Bus API through `busctl` (part of systemd): `org.kde.krunner1.Match` on `/WindowsRunner` lists windows captioned "World of Warcraft", `getWindowInfo` gives each one's frame geometry, pid, desktops and minimized state, and `org.kde.KWin.ScreenShot2.CaptureArea` writes the corner's raw pixels (a QImage format KWin names in its reply) into a pipe the bridge passes as fd 3. It asks for native resolution so the cells aren't resampled on a scaled display, and searches 40 pixels down for a windowed game's title bar, as on macOS. Screenshots use `CaptureWindow`, which renders the window even while it's covered. On KWin 6.8 these calls work without the `X-KDE-DBUS-Restricted-Interfaces` grant that Spectacle's desktop file carries; if a later KWin refuses them, the error shows in `amp-wow status`.
 
 **Windows.** Node can't call the Windows API, and starting PowerShell for each capture costs 0.3 to 1.3 s, far too slow for a loop that runs every 150 ms. So the bridge keeps one Windows PowerShell 5.1 process running, which compiles `bridge/src/windows-helper.cs` with `Add-Type` when it starts. Both ship with Windows, so there's nothing to install or build. The bridge writes this helper one line of JSON per request, and reads back one line of JSON followed by the raw pixels. The helper is per-monitor DPI aware and reads the game window's client area in physical pixels. The client area starts exactly at the game's UI origin, so there's no title bar to search past. The helper reads the strip by copying that corner of the screen. While another window covers the corner, or the corner is off screen, it uses `PrintWindow` instead, which has Windows render the game window itself. Screenshots always use `PrintWindow`, so a window on top of the game never ends up in the picture. The same helper lists the running programs, which is how the bridge finds the client. What was measured, and what hasn't been checked in game, is under [Windows notes](#windows-notes).
 
 ## Bridge → game: slots and signals
 
-`T3Code_S001…S1200` (1,200 by default) are load-on-demand addons grouped under T3Code in
+`AmpCode_S001…S1200` (1,200 by default) are load-on-demand addons grouped under AmpCode in
 the addon list (`## Group`). They deliberately have no `## Dependencies`: WowUp hides
 an unrecognised load-on-demand folder only when all its dependencies are recognised, and
-T3Code isn't on CurseForge, so a dependency on it made every slot its own "Unknown" row
-(1,200 rows, measured with WowUp 2.24). Without it WowUp shows one "T3 Code" entry.
+AmpCode isn't on CurseForge, so a dependency on it made every slot its own "Unknown" row
+(1,200 rows, measured with WowUp 2.24). Without it WowUp shows one "Amp" entry.
 
 Addon managers also fingerprint each folder (a 32-bit hash of the `.toc` and the files it
 lists) and look it up across all of CurseForge. A slot that listed `Inbox.lua` directly
@@ -158,7 +158,7 @@ identical and lists a static `Slot.xml`, which loads `Inbox.lua` with
 `<Script file="Inbox.lua"></Script>`. The scanners only follow self-closing `<Script/>`
 tags, so all slots share one fixed fingerprint that matches nothing on CurseForge
 (checked with WowUp's own hashing code and a rescan).
-Each contains `Inbox.lua`, which assigns `T3Code_Inbox = { … }`. The bridge serializes
+Each contains `Inbox.lua`, which assigns `AmpCode_Inbox = { … }`. The bridge serializes
 plain data with `luaser.js`, so thread text can never become code. All text is escaped
 for WoW markup (`|` → `||`), then markdown is turned into colors and bullets.
 
@@ -218,11 +218,11 @@ with the window closed, and 2 per minute with it open.
 When few slots remain, intervals stretch 2–4×. When they run out, the addon offers
 `/reload`.
 
-Until it hears a hello, the bridge doesn't know where the addon is, so `t3code-wow status` says the number of updates left isn't known until it does. Those updates go at the pace for a closed window. An addon still in step with the last bridge loads them as before. One that reloaded where its strip can't be read starts again at slot 1, where nothing new is waiting after the first three: it loads a slot for each of these updates, the same as following them would cost, and none for a bell that stays rung (see the false alarms above).
+Until it hears a hello, the bridge doesn't know where the addon is, so `amp-wow status` says the number of updates left isn't known until it does. Those updates go at the pace for a closed window. An addon still in step with the last bridge loads them as before. One that reloaded where its strip can't be read starts again at slot 1, where nothing new is waiting after the first three: it loads a slot for each of these updates, the same as following them would cost, and none for a bell that stays rung (see the false alarms above).
 
-## T3 Code side
+## Amp side
 
-`t3.js` uses the same API as T3's own clients:
+`t3.js` uses the same API as Amp's own clients:
 
 - **Auth:** a session token from `t3 auth session issue --scope orchestration:read
   --scope orchestration:operate`, renewed a week before it expires.
@@ -248,13 +248,13 @@ The addon never touches the binding-group APIs, which would taint the gamepad ac
 bars, and avoids Blizzard's `Menu` (it caused "blocked action" errors). LB/RB switch
 tabs, X reads aloud, Y dictates, and the right stick scrolls the transcript. Forever has
 no on-screen keyboard, so text input uses dictation, quick replies and option buttons.
-The game menu gets a T3 Code button, and a controller chord opens the window.
+The game menu gets an Amp button, and a controller chord opens the window.
 
 ## Windows notes
 
 Windows support is new. This section says how the bridge runs in the background there, what was measured, and what hasn't been checked in game yet.
 
-**In the background.** The bridge reads the screen, so it has to run in the player's own desktop session, which a Windows service can't. A Task Scheduler task starts it when the user signs in. A normal user can register that task without administrator rights. The task runs `conhost.exe --headless node t3code-wow.js supervise`, because conhost is the only way found to start Node from a task without a window. The supervisor (`bridge/src/windows-service.js`) starts the bridge, sends its output to `bridge.log`, and starts it again 3 seconds after any exit. Task Scheduler can't do that restart here, because conhost exits with code 0 whatever Node's exit code was. Stopping the task ends conhost and nothing under it. So the supervisor and the bridge both watch conhost's pid and stop when it's gone, and the bridge saves its state as it stops.
+**In the background.** The bridge reads the screen, so it has to run in the player's own desktop session, which a Windows service can't. A Task Scheduler task starts it when the user signs in. A normal user can register that task without administrator rights. The task runs `conhost.exe --headless node amp-wow.js supervise`, because conhost is the only way found to start Node from a task without a window. The supervisor (`bridge/src/windows-service.js`) starts the bridge, sends its output to `bridge.log`, and starts it again 3 seconds after any exit. Task Scheduler can't do that restart here, because conhost exits with code 0 whatever Node's exit code was. Stopping the task ends conhost and nothing under it. So the supervisor and the bridge both watch conhost's pid and stop when it's gone, and the bridge saves its state as it stops.
 
 **One bridge at a time.** Two bridges would both read the same strip frame and run the same command, so a message could reach the agent twice. The supervisor records itself and its bridge in `running.json` in the state folder, each as a pid and a start time, because Windows gives a pid to another program once its process is gone. A new supervisor doesn't start while a recorded one is running. Install, restart and uninstall wait for the recorded supervisor and bridge to be gone before they start or delete anything, and end them after 8 seconds if they're still there.
 
@@ -262,10 +262,10 @@ Windows support is new. This section says how the bridge runs in the background 
 
 **A game that isn't responding.** `PrintWindow` waits for the game's own window thread, however long that takes. So a game window that isn't answering can't be read through it, and the helper can do nothing else while it waits. Once Windows reports the window as not responding, the helper doesn't call `PrintWindow`: a covered corner reads as hidden, and a screenshot is refused with that reason. Windows puts its own stand-in window over a game in that state, which counts as a cover. Windows takes 5 seconds to report it. A `PrintWindow` call made in those 5 seconds still waits, and the bridge's time limit on the request ends the helper if the game takes longer.
 
-**Measured** on one PC (Windows 11, Node.js 26, T3 Code Nightly 0.1.8, a 3840x2160 HDR display):
+**Measured** on one PC (Windows 11, Node.js 26, Amp Nightly 0.1.8, a 3840x2160 HDR display):
 
 - Reading the corner of the game window, 2992x1683, with HDR on: a screen copy took 17 ms and `PrintWindow` 45 ms, both with correct colours. `PrintWindow` renders the whole window, so its cost grows with the window. That is why the screen copy is the normal path.
-- A strip drawn in a test window decoded through both paths. `T3WOW_SCREEN_TEST` runs that check (see CONTRIBUTING.md).
+- A strip drawn in a test window decoded through both paths. `AMPWOW_SCREEN_TEST` runs that check (see CONTRIBUTING.md).
 - Asking which window is at the 279 points took 0.46 ms for each grab. A 16x16 window was seen at every place tried over the strip. A 15x15 window between the points wasn't seen. With a click-through overlay over the whole corner, the helper copied the screen and the strip wasn't found.
 - A test window whose thread slept for 9 seconds: Windows reported it as not responding 5.0 seconds in, and its stand-in window was over it 0.06 seconds later. A `PrintWindow` call made 1 second in returned 8 seconds later, when the thread woke. With the check and nothing else over the corner, no grab during the sleep took longer than 8 ms. With another window over the corner, the grab at the start of the sleep waited out its 4-second limit, which ended the helper once. The next helper answered that the corner was hidden.
 - Renaming over a file another program has open failed in every sharing mode that program could ask for.
@@ -273,10 +273,10 @@ Windows support is new. This section says how the bridge runs in the background 
 - With a stand-in bridge under the real task, a restart left 0.3 to 0.8 seconds between the old bridge stopping and the new one starting. With the waiting taken out, the two ran together for 1.5 seconds.
 - With the real bridge under the supervisor and no game running, everything was gone 0.7 seconds after the process the supervisor watches ended, and the bridge had saved its state.
 - `Register-ScheduledTask` took the task from a normal user's shell and kept its settings: no time limit, runs on battery, one instance at a time.
-- T3 Code's `t3.cmd` ran through `cmd.exe`, and created and revoked a session.
-- In game (Windows 11, a 3840x2160 HDR display at 100 percent scaling, Windowed mode): the bridge found the client and the addon connected with the link encrypted. In the first 19 minutes the bridge decoded 431 frames and rejected none. The bells rang: every publish raised one bell and the addon loaded one slot, and it never reported its self-test failing. Across 80 publishes no rename was refused. `read`, `model` and `send` from the game reached T3 Code, including a thread on a second machine.
-- In another session on that PC, after a `/reload` the bridge couldn't hear, the addon started again at slot 1 while the bridge kept writing slots near where it last had it, so every slot the addon loaded after the first three was old. It loaded one every 3.5 s and played the bell that led there every half second, which kept that bell's file open in the game, so every update after that met it in use, and `t3code-wow status` counted the slots left from its own guess. The bell rules under "A file the game has open", the waits after loads that bring nothing new, and `t3code-wow status` saying the number left isn't known until the addon is heard are the changes for it.
-- With a click-through window over the strip corner, which `WindowFromPoint` skips, so the screen copy takes it with the rest and the helper doesn't fall back to `PrintWindow`: the bridge decoded no frame for the two minutes it was there, while its updates kept arriving in game. After a click in the window the status line turned red with "T3 Code can't hear the game. Keep its top-left corner uncovered, and check t3code-wow status on your desktop.", on one line. With the window gone the bridge read the strip 0.3 s later, the click arrived, and the status line was back to normal within 6 s.
+- Amp's `t3.cmd` ran through `cmd.exe`, and created and revoked a session.
+- In game (Windows 11, a 3840x2160 HDR display at 100 percent scaling, Windowed mode): the bridge found the client and the addon connected with the link encrypted. In the first 19 minutes the bridge decoded 431 frames and rejected none. The bells rang: every publish raised one bell and the addon loaded one slot, and it never reported its self-test failing. Across 80 publishes no rename was refused. `read`, `model` and `send` from the game reached Amp, including a thread on a second machine.
+- In another session on that PC, after a `/reload` the bridge couldn't hear, the addon started again at slot 1 while the bridge kept writing slots near where it last had it, so every slot the addon loaded after the first three was old. It loaded one every 3.5 s and played the bell that led there every half second, which kept that bell's file open in the game, so every update after that met it in use, and `amp-wow status` counted the slots left from its own guess. The bell rules under "A file the game has open", the waits after loads that bring nothing new, and `amp-wow status` saying the number left isn't known until the addon is heard are the changes for it.
+- With a click-through window over the strip corner, which `WindowFromPoint` skips, so the screen copy takes it with the rest and the helper doesn't fall back to `PrintWindow`: the bridge decoded no frame for the two minutes it was there, while its updates kept arriving in game. After a click in the window the status line turned red with "Amp can't hear the game. Keep its top-left corner uncovered, and check amp-wow status on your desktop.", on one line. With the window gone the bridge read the strip 0.3 s later, the click arrived, and the status line was back to normal within 6 s.
 - With a small window over the strip corner, a grab went through `PrintWindow` in 33 to 41 ms and decoded. Uncovered, the screen copy took 4 to 11 ms.
 - While the game was minimized the bridge read it as hidden. The addon used 30 slots in those 10 minutes before its first hello was read.
 - In Windowed (Fullscreen) mode (the same display, 100 percent scaling, HDR on), with a tool that rounds every window's corners: the game window has no frame there, so its client area is the whole monitor, and its top-left corner was rounded by about 8 pixels, blended, black outside, with a 1-pixel grey border along the top row and the left column. Where the addon drew the strip then, in the corner itself, that blacked out its first cell: 181 of 181 screen copies over 75 s found no strip, although it was on screen with clean colours in every one. Read through `PrintWindow`, the same window decoded, so the game draws the strip whole and the corner is cut when Windows puts the window on the screen. `PrintWindow` took 52 ms per grab of the 3840x2160 window, and what that costs the game's frame time is unmeasured, so it isn't the way round this. In Windowed mode the rounded corners fall on the title bar, outside the client area, and the strip was read as before. With the strip drawn 9 pixels in from the corner (see the strip above), in the same mode with the same tool running, the addon connected with the link encrypted, and the bridge decoded 305 frames and rejected none.
@@ -284,7 +284,7 @@ Windows support is new. This section says how the bridge runs in the background 
 **Not checked in game yet.** Each of these needs a session in game, and the results belong here:
 
 - Whether the strip decodes with display scaling above 100 percent, and on a second monitor.
-- The helper's check for a window over the strip now looks at the 489 by 129 pixels from the client area's top-left, which take the strip drawn 9 pixels in. It compiles under Windows PowerShell 5.1, and `T3WOW_SCREEN_TEST` now puts a 16x16 window over only the strip's far end, but that check hasn't been run with the wider check yet.
+- The helper's check for a window over the strip now looks at the 489 by 129 pixels from the client area's top-left, which take the strip drawn 9 pixels in. It compiles under Windows PowerShell 5.1, and `AMPWOW_SCREEN_TEST` now puts a 16x16 window over only the strip's far end, but that check hasn't been run with the wider check yet.
 - Windows 10, and Windows on ARM.
 - Whether a message sent while another window covers the game's corner still arrives.
 - How the client opens slot and bell files, and how often a long session has a publish wait for one.

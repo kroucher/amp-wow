@@ -66,14 +66,14 @@ function UI.UseLineSearch(search)
 	search.LineIcon = icon
 	search:SetTextInsets(SEARCH_INSET, 8, 0, 0)
 	-- The typed text in the theme's foreground, at the kit's body size.
-	search:SetFontObject(UI.Font("T3ModernSmall"))
+	search:SetFontObject(UI.Font("AmpModernSmall"))
 	local hint = search.Instructions
 	if hint then
 		hint:ClearAllPoints()
 		hint:SetPoint("LEFT", SEARCH_INSET, 0)
 		hint:SetPoint("RIGHT", -8, 0)
 		hint:SetJustifyH("LEFT")
-		hint:SetFontObject(UI.Font("T3ModernSmallFaint"))
+		hint:SetFontObject(UI.Font("AmpModernSmallFaint"))
 		Theme.SetText(hint, theme.faint)
 		if hint.SetDrawLayer then hint:SetDrawLayer("OVERLAY") end
 	end
@@ -188,7 +188,7 @@ function UI.Button(parent, text, width, onClick, primary)
 		local bg = Theme.Solid(b, primary and theme.hover or theme.panelAlt)
 		bg:SetAllPoints()
 		Theme.Edges(b, primary and theme.accent or theme.controlBorder)
-		local fs = b:CreateFontString(nil, "ARTWORK", UI.Font(primary and "T3ModernBodyBold" or "GameFontHighlight"))
+		local fs = b:CreateFontString(nil, "ARTWORK", UI.Font(primary and "AmpModernBodyBold" or "GameFontHighlight"))
 		b:SetFontString(fs)
 		b:SetText(text)
 		local ink = primary and theme.accent or theme.text
@@ -424,7 +424,7 @@ local MAX_ROWS = 14
 
 local function EnsureList()
 	if list then return list end
-	list = CreateFrame("Frame", "T3CodeDropdownList", UIParent)
+	list = CreateFrame("Frame", "AmpCodeDropdownList", UIParent)
 	list:SetFrameStrata("FULLSCREEN_DIALOG")
 	list:SetToplevel(true)
 	list:EnableMouse(true)
@@ -463,7 +463,7 @@ local function EnsureList()
 	local bar = CreateFrame("EventFrame", nil, list, "MinimalScrollBar")
 	local view = CreateScrollBoxListLinearView(0, 0, 0, 0, 0)
 	view:SetElementExtent(ROW_H)
-	view:SetElementInitializer("T3CodeDropdownRowTemplate", function(row, ed)
+	view:SetElementInitializer("AmpCodeDropdownRowTemplate", function(row, ed)
 		if not row.Text then
 			row:SetHeight(ROW_H)
 			local hl = row:CreateTexture(nil, "HIGHLIGHT")
@@ -501,7 +501,7 @@ local function EnsureList()
 			row.Text:SetPoint("LEFT", 6, 0)
 			row.Text:SetText(ed.label)
 			if theme then
-				row.Text:SetFontObject("T3ModernCaption")
+				row.Text:SetFontObject("AmpModernCaption")
 				Theme.SetText(row.Text, theme.muted)
 			else
 				row.Text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
@@ -517,7 +517,7 @@ local function EnsureList()
 		row.Text:SetText(ed.label)
 		if theme then
 			-- The kit's menu row: the chosen one bold in the accent, with its check.
-			row.Text:SetFontObject(selected and "T3ModernBodyBold" or "T3ModernSmall")
+			row.Text:SetFontObject(selected and "AmpModernBodyBold" or "AmpModernSmall")
 			Theme.SetText(row.Text, selected and theme.accent or theme.text)
 		elseif selected then
 			row.Text:SetTextColor(NORMAL_FONT_COLOR:GetRGB())
@@ -531,7 +531,7 @@ local function EnsureList()
 	list.Box, list.Bar = box, bar
 
 	if not listed then
-		tinsert(UISpecialFrames, "T3CodeDropdownList")
+		tinsert(UISpecialFrames, "AmpCodeDropdownList")
 		listed = true
 	end
 	-- Close on a click anywhere else.
@@ -786,7 +786,7 @@ function UI.InitGroupHeader(button)
 	local text
 	if theme then
 		-- The kit's section header: a bold caption in the dim text, at the left.
-		text = button:CreateFontString(nil, "ARTWORK", "T3ModernCaption")
+		text = button:CreateFontString(nil, "ARTWORK", "AmpModernCaption")
 		text:SetPoint("LEFT", icon, "RIGHT", 8, 0)
 	else
 		text = button:CreateFontString(nil, "ARTWORK", UI.Font("Game15Font_Shadow"))
@@ -828,7 +828,7 @@ function UI.ProgressBar(parent)
 	if theme then
 		-- A solid track with the fill the same height, and the percent beside it.
 		-- A hairline with the number on top looks empty until the fill is almost full.
-		text = holder:CreateFontString(nil, "OVERLAY", "T3ModernSmallDim")
+		text = holder:CreateFontString(nil, "OVERLAY", "AmpModernSmallDim")
 		text:SetPoint("RIGHT", 0, 0)
 		local track = CreateFrame("Frame", nil, holder)
 		track:SetHeight(6)

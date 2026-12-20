@@ -1,11 +1,11 @@
 // The bridge: watches the addon's pixel strip, keeps the game's live-update slots
-// fed with a snapshot of T3 Code, and runs the addon's commands against T3.
+// fed with a snapshot of Amp, and runs the addon's commands against Amp.
 //
 // Protocol (see docs/ARCHITECTURE.md):
 //   game -> bridge   pixel frame: records split by RS, fields by US
 //       H  proto session ui slot sig gen flags view version     (always first)
 //       C  id verb args...                                      (pending commands)
-//   bridge -> game   T3Code_Inbox = { gen, nextSig, ack = { ui, seq }, threads, view, ... }
+//   bridge -> game   AmpCode_Inbox = { gen, nextSig, ack = { ui, seq }, threads, view, ... }
 //                    written into the next slots the addon will load, then signal
 //                    `nextSig - 1` is raised so the addon loads exactly one slot.
 
@@ -28,13 +28,13 @@ import { markdownToWow, markdownToSpeech, firstLine, escapeWow } from './format.
 import { loadOrCreateKey, deriveKeys, open as openSealed, ENCRYPTED_VERSION } from './strip-crypto.js';
 
 export const VERSION = '0.7.0';
-export const STATE_DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local/state'), 't3code-wow');
+export const STATE_DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local/state'), 'amp-wow');
 
 const sec = (iso) => (iso ? Math.floor(Date.parse(iso) / 1000) : undefined);
 
 // A short, stable hash of one part of a snapshot. The addon reports the ones it holds
 // in its hello, and a publish leaves out a part whose hash hasn't changed since.
-// T3 Code keeps the status of a subagent the provider started (Claude's own) on its
+// Amp keeps the status of a subagent the provider started (Claude's own) on its
 // parent's projection; the subagent's thread stays idle while it runs.
 const SUBAGENT_STATUS = { pending: 'working', running: 'working', waiting: 'waiting', failed: 'failed' };
 
@@ -176,14 +176,14 @@ export function runSummary(projection, now = Date.now()) {
   return `${run.completedAt ? 'Last run' : 'This run so far'}: ${parts.join(' · ')}`;
 }
 
-// T3 Code queues some user messages for the agent itself: a notification, such as
+// Amp queues some user messages for the agent itself: a notification, such as
 // a watched pull request changing, or a delegated task's result. Nobody typed
-// those, and T3 Code leaves them out of its own queued count the same way.
+// those, and Amp leaves them out of its own queued count the same way.
 function isT3Notice(m) {
   return m.role === 'user' && (m.notification !== undefined || m.delegatedCompletion !== undefined);
 }
 
-// Follow-ups the player sent that wait behind the run going on. T3 Code queues
+// Follow-ups the player sent that wait behind the run going on. Amp queues
 // its own messages the same way, and those are not the player's to count.
 function queuedFollowUps(p) {
   const notices = new Set((p.messages || []).filter(isT3Notice).map((m) => m.id));
@@ -216,7 +216,7 @@ function threadRow(t, s, proj, kids = 0) {
     // A running thread's update time changes with every tool call but isn't shown
     // (the game shows elapsed time), so leave it out to avoid pointless publishes.
     u: running ? undefined : sec(t.updatedAt),
-    // Waiting between runs counts from when the last run ended, as in T3's sidebar.
+    // Waiting between runs counts from when the last run ended, as in Amp's sidebar.
     st: s === 'waiting' && !running ? sec(t.latestRunCompletedAt) : sec(t.activityRunStartedAt || t.latestRunStartedAt),
     un: s !== 'settled' && s !== 'snoozed' && isUnread(t) ? true : undefined,
     // When a snoozed thread comes back.
@@ -244,7 +244,7 @@ function oneLine(text, max = 70) {
   return chars.length > max ? chars.slice(0, max - 1).join('').trimEnd() + '…' : flat;
 }
 
-// What the game suggests when the player types "/" or "$" in the message box, as T3
+// What the game suggests when the player types "/" or "$" in the message box, as Amp
 // Code's own composer inserts it: each slash command as "/name", then each skill as
 // "$name". A skill that is also a slash command (Claude lists its skills as both) is
 // offered once, as the command. Disabled skills and those the player can't invoke
@@ -259,8 +259,8 @@ export function commandList(provider) {
   const seen = new Set();
   const add = (prefix, name, description) => {
     name = typeof name === 'string' ? name.trim() : '';
-    // A skill can be a slash command too: it's offered under both, as in T3 Code, since
-    // only `$name` runs it anywhere in a message. `/usage-limits` opens a panel in T3
+    // A skill can be a slash command too: it's offered under both, as in Amp, since
+    // only `$name` runs it anywhere in a message. `/usage-limits` opens a panel in Amp
     // Code; sent from the game it would only reach the agent as text.
     const key = prefix + name.toLowerCase();
     if (!name || /\s/.test(name) || seen.has(key) || out.length >= MAX_COMMANDS) return;
@@ -308,13 +308,13 @@ export function parseFrame(payload) {
   return out;
 }
 
-// T3 Code's schema errors ("Missing key\n  at [\"reason\"]") mean this bridge and
-// the T3 server disagree about a request; say that, not the raw validator text.
+// Amp's schema errors ("Missing key\n  at [\"reason\"]") mean this bridge and
+// the Amp server disagree about a request; say that, not the raw validator text.
 export function friendlyError(message) {
   const text = String(message || 'failed');
   if (/Missing key|Expected .*(Literal|Struct|Union)|is unexpected|Unexpected key/.test(text)) {
     const field = /at \[\"?([^\]"]+)/.exec(text)?.[1];
-    return `T3 Code didn't accept that request${field ? ` (it wants "${field}")` : ''}. Update t3code-wow to match your T3 Code version.`;
+    return `Amp didn't accept that request${field ? ` (it wants "${field}")` : ''}. Update amp-wow to match your Amp version.`;
   }
   return text.split('\n')[0].slice(0, 200);
 }
@@ -336,7 +336,7 @@ export class Bridge {
     if (installed > 0) this.bank.slots = installed;
     this.capture = new StripCapture({ log: this.log, backend: config.capture?.backend || 'auto', region: config.capture?.region || null });
     this.tokens = tokenProvider({ log: this.log });
-    // Every T3 Code machine we show: this one, plus any added with `t3code-wow env add`.
+    // Every Amp machine we show: this one, plus any added with `amp-wow env add`.
     this.t3 = new Fleet({ localTokens: this.tokens, environments: config.environments || [], log: this.log });
     this.voice = new Voice({ ttsCommand: config.tts?.command || null, rate: config.tts?.rate || 0, log: this.log, onSpeaking: () => this.onSpeaking() });
     this.stateDir = stateDir;
@@ -386,7 +386,7 @@ export class Bridge {
   // ---------------------------------------------------------------------------
 
   async start() {
-    this.log(`t3code-wow bridge ${VERSION}; addons: ${this.addonsDir}; slots: ${this.bank.slots}`);
+    this.log(`amp-wow bridge ${VERSION}; addons: ${this.addonsDir}; slots: ${this.bank.slots}`);
     try {
       this.bank.prepareBells();
     } catch (err) {
@@ -395,7 +395,7 @@ export class Bridge {
     const v = this.voice.describe();
     this.log(`speech: ${v.tts || 'none'}; dictation: ${v.dictation || 'none'}; capture: ${this.capture.resolveBackend()}`);
     this.t3.on('state', (s, e) => {
-      this.log(`T3: ${s}${e ? ` (${e})` : ''}`);
+      this.log(`Amp: ${s}${e ? ` (${e})` : ''}`);
       this.omarchyUsage.refresh(this.usageInstances());
       this.markDirty('important');
     });
@@ -649,7 +649,7 @@ export class Bridge {
           await this.t3.unsettle(a0);
           break;
         case 'snooze': {
-          // a1 names one of T3's snooze presets; the time is worked out here, on the
+          // a1 names one of Amp's snooze presets; the time is worked out here, on the
           // desktop's clock, at the moment the player picked it.
           if (a1 === 'custom') {
             // A time the player typed, read on the desktop's clock.
@@ -936,7 +936,7 @@ export class Bridge {
     return this.t3.config?.settings?.snoozePresets;
   }
 
-  // A snooze ends by the clock, with or without an event from T3, so wake up then
+  // A snooze ends by the clock, with or without an event from Amp, so wake up then
   // and publish the thread back into the Open list.
   scheduleWake() {
     clearTimeout(this.wakeTimer);
@@ -959,7 +959,7 @@ export class Bridge {
     const usedProjects = new Set();
     let threads = [...t3.threads.values()]
       .map((t) => ({ t, s: this.statusOf(t) }))
-      // Subagent threads only while they're busy, like T3's own sidebar.
+      // Subagent threads only while they're busy, like Amp's own sidebar.
       .filter(({ t, s }) => s !== 'archived' && (!this.underParent(t) || ACTIVE.has(s) || s === 'waiting'));
     threads.sort((a, b) => ORDER[a.s] - ORDER[b.s] || Date.parse(b.t.updatedAt) - Date.parse(a.t.updatedAt));
     let settled = 0;
@@ -1047,7 +1047,7 @@ export class Bridge {
         dictation: voice.dictation || undefined,
         dictationHint: voice.hint || undefined,
         slots: this.bank.slots,
-        // T3's snooze presets as the choices to offer right now.
+        // Amp's snooze presets as the choices to offer right now.
         snz: snoozeChoices(this.snoozePresets()).map((c) => ({ k: c.id, l: escapeWow(c.label), w: c.when ? escapeWow(c.when) : undefined })),
         envs: t3.envs.length > 1 ? t3.environments().map((e) => ({ label: escapeWow(e.label), state: e.state, local: e.local, n: e.threads })) : undefined,
       },
@@ -1100,7 +1100,7 @@ export class Bridge {
     const title = (text) => escapeWow([...String(text || 'Untitled')].slice(0, 80).join(''));
     return {
       id: viewId,
-      // A subagent its provider started takes no messages; T3 Code's server refuses them.
+      // A subagent its provider started takes no messages; Amp's server refuses them.
       ...(t?.lineage?.relationshipToParent === 'subagent' && t?.creationSource === 'provider' ? { ro: true } : {}),
       me,
       up: up ? { id: up.key || undefined, t: title(up.thread?.title ?? up.title), s: up.thread ? threadStatus(up.thread) : undefined, k: up.kind, env: away(up.env) } : undefined,
@@ -1110,7 +1110,7 @@ export class Bridge {
 
   // A thread's status, with a provider-started subagent's taken from its loaded parent.
   // A thread whose own run is over while its child threads still run is waiting on
-  // them, as in T3 Code's sidebar. T3 Code doesn't say so on the thread itself.
+  // them, as in Amp's sidebar. Amp doesn't say so on the thread itself.
   statusOf(t) {
     const s = threadStatus(t);
     if (s === 'open' && this.busyKids(t)) return 'waiting';

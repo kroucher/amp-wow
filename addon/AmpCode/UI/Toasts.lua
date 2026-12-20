@@ -57,9 +57,9 @@ local function StyleToast(f)
 			Theme.Paint(edge, theme.popupBorder)
 			edge:Show()
 		end
-		Flat(f.Title, "T3ModernTitle")
+		Flat(f.Title, "AmpModernTitle")
 		Theme.SetText(f.Title, theme.text)
-		Flat(f.Text, "T3ModernSmall")
+		Flat(f.Text, "AmpModernSmall")
 	else
 		f:SetBackdrop({
 			bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",

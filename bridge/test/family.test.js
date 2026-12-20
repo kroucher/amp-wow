@@ -13,7 +13,7 @@ function sub(id, parent, extra = {}) {
   return thread(id, { lineage: { parentThreadId: parent, relationshipToParent: 'subagent', rootThreadId: parent }, forkedFrom: { type: 'node', nodeId: 'n1' }, ...extra });
 }
 
-// This machine and a laptop, fed the way T3 Code feeds them.
+// This machine and a laptop, fed the way Amp feeds them.
 function machines() {
   const fleet = new Fleet({ localTokens: async () => 'x', environments: [{ code: 'e1', id: 'env-laptop', label: 'Laptop', urls: [] }] });
   const [desk, laptop] = fleet.envs;

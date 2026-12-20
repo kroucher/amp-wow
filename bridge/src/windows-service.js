@@ -27,7 +27,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { replaceFile, sleepSync } from './slots.js';
 import { POWERSHELL, whatPowerShellSaid } from './windows.js';
 
-const TASK = 't3code-wow';
+const TASK = 'amp-wow';
 const SYSTEM32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
 const LOG_ROTATE_BYTES = 1024 * 1024;
 const CONHOST_GONE_MS = 1000; // measured: how long after the task is stopped conhost is gone
@@ -81,7 +81,7 @@ export function taskXml({ user, command }) {
   return [
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">',
     '  <RegistrationInfo>',
-    '    <Description>T3 Code bridge for World of Warcraft</Description>',
+    '    <Description>Amp bridge for World of Warcraft</Description>',
     '  </RegistrationInfo>',
     '  <Triggers>',
     '    <LogonTrigger>',
@@ -115,10 +115,10 @@ export function taskXml({ user, command }) {
   ].join('\n');
 }
 
-const REGISTER = "$ErrorActionPreference = 'Stop'; Register-ScheduledTask -TaskName $env:T3WOW_TASK -Xml (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:T3WOW_TASK_XML) -Force | Out-Null";
-const START = "$ErrorActionPreference = 'Stop'; Start-ScheduledTask -TaskName $env:T3WOW_TASK";
-const STOP = 'Stop-ScheduledTask -TaskName $env:T3WOW_TASK -ErrorAction SilentlyContinue; exit 0';
-const UNREGISTER = 'Stop-ScheduledTask -TaskName $env:T3WOW_TASK -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $env:T3WOW_TASK -Confirm:$false -ErrorAction SilentlyContinue; exit 0';
+const REGISTER = "$ErrorActionPreference = 'Stop'; Register-ScheduledTask -TaskName $env:AMPWOW_TASK -Xml (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:AMPWOW_TASK_XML) -Force | Out-Null";
+const START = "$ErrorActionPreference = 'Stop'; Start-ScheduledTask -TaskName $env:AMPWOW_TASK";
+const STOP = 'Stop-ScheduledTask -TaskName $env:AMPWOW_TASK -ErrorAction SilentlyContinue; exit 0';
+const UNREGISTER = 'Stop-ScheduledTask -TaskName $env:AMPWOW_TASK -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $env:AMPWOW_TASK -Confirm:$false -ErrorAction SilentlyContinue; exit 0';
 
 /**
  * The bridge's logon task, in the shape the CLI already uses for the systemd unit and
@@ -127,10 +127,10 @@ const UNREGISTER = 'Stop-ScheduledTask -TaskName $env:T3WOW_TASK -ErrorAction Si
  * place, and none of them starts a bridge while an earlier one is still running.
  *
  * @param {object} options
- * @param {string} options.file  Where the definition is kept (CONFIG_DIR/t3code-wow.task.xml).
+ * @param {string} options.file  Where the definition is kept (CONFIG_DIR/amp-wow.task.xml).
  *   The folder Task Scheduler keeps its own copy in can't be listed without
  *   administrator rights (measured), so it can't serve as the "installed" marker.
- * @param {string[]} options.command  What the task runs: [node, t3code-wow.js, 'supervise'].
+ * @param {string[]} options.command  What the task runs: [node, amp-wow.js, 'supervise'].
  * @param {string} options.runningFile  The supervisor's record of who is running (see below).
  * @param {string} [options.name]  The task's name. Tests register theirs under another one.
  * @param {string} [options.user]
@@ -138,7 +138,7 @@ const UNREGISTER = 'Stop-ScheduledTask -TaskName $env:T3WOW_TASK -ErrorAction Si
  * @returns {{ name: string, file: string, kind: string, install(): boolean, restart(): void, remove(): void }}
  */
 export function logonTask({ file, command, runningFile, name = TASK, user = `${process.env.USERDOMAIN || os.hostname()}\\${os.userInfo().username}`, graceMs = STOP_GRACE_MS }) {
-  const env = { T3WOW_TASK: name, T3WOW_TASK_XML: file };
+  const env = { AMPWOW_TASK: name, AMPWOW_TASK_XML: file };
   const makeSureStopped = () => {
     const { supervisor, bridge } = waitForStop(runningFile, graceMs);
     for (const run of [supervisor, bridge]) if (run) windows.endTree(run.pid);
@@ -189,13 +189,13 @@ export function logonTask({ file, command, runningFile, name = TASK, user = `${p
  * @property {(pid: number) => void} endTree  End the process and everything it started.
  */
 
-const CREATED = "foreach ($id in $env:T3WOW_PIDS -split ',') { try { $p = Get-Process -Id $id -ErrorAction Stop; \"$id $(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds())\" } catch {} }; exit 0";
+const CREATED = "foreach ($id in $env:AMPWOW_PIDS -split ',') { try { $p = Get-Process -Id $id -ErrorAction Stop; \"$id $(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds())\" } catch {} }; exit 0";
 
 /** @type {Processes} */
 const windows = {
   exists,
   createdMs(pids) {
-    const lines = powershell(CREATED, { T3WOW_PIDS: pids.join(',') }).stdout.split(/\r?\n/).filter(Boolean);
+    const lines = powershell(CREATED, { AMPWOW_PIDS: pids.join(',') }).stdout.split(/\r?\n/).filter(Boolean);
     return new Map(lines.map((line) => line.split(' ').map(Number)));
   },
   endTree(pid) {
@@ -289,7 +289,7 @@ const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
  * lands there too. The supervisor's own lines carry the date, which the bridge's don't.
  *
  * @param {object} options
- * @param {string[]} options.command  [node, t3code-wow.js, 'run']. The child also gets
+ * @param {string[]} options.command  [node, amp-wow.js, 'run']. The child also gets
  *   `--stop-with <stopWithPid>`.
  * @param {string} options.logFile
  * @param {string} options.runningFile  Where this supervisor records who is running.

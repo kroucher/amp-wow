@@ -1,8 +1,8 @@
--- T3 Code for World of Warcraft: Forever.
+-- Amp for World of Warcraft: Forever.
 -- Namespace, saved settings, small helpers and an internal event bus.
 
 local addonName, ns = ...
-T3Code = ns
+AmpCode = ns
 
 ns.name = addonName
 ns.version = C_AddOns.GetAddOnMetadata(addonName, "Version") or "dev"
@@ -42,7 +42,7 @@ function ns:On(event, fn)
 	table.insert(listeners[event], fn)
 end
 
--- Forever hides Lua errors by default, so keep our own: shown by /t3 errors and the
+-- Forever hides Lua errors by default, so keep our own: shown by /amp errors and the
 -- Settings tab, and saved with the addon's data (readable after /reload).
 ns.errors = {}
 
@@ -60,7 +60,7 @@ function ns.RecordError(err)
 	if not ns.errorNotified then
 		ns.errorNotified = true
 		if DEFAULT_CHAT_FRAME then
-			DEFAULT_CHAT_FRAME:AddMessage("|cffffd100T3 Code|r: |cffff4040something went wrong|r — type /t3 errors for details.")
+			DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Amp|r: |cffff4040something went wrong|r — type /amp errors for details.")
 		end
 	end
 end
@@ -200,14 +200,14 @@ end
 function ns.Print(...)
 	local msg = strjoin(" ", tostringall(...))
 	-- The chat frame stays on the game's gold, so a line from here matches the chat around it.
-	DEFAULT_CHAT_FRAME:AddMessage("|c" .. ns.COLORS.gold .. "T3 Code|r: " .. msg)
+	DEFAULT_CHAT_FRAME:AddMessage("|c" .. ns.COLORS.gold .. "Amp|r: " .. msg)
 end
 
 function ns.InCombat()
 	return InCombatLockdown() or false
 end
 
--- The player just used the T3 Code window (see Transport: "attending").
+-- The player just used the Amp window (see Transport: "attending").
 function ns.Interacted()
 	ns.lastInteraction = GetTime()
 end
@@ -235,9 +235,9 @@ frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 frame:SetScript("OnEvent", ns.Safe(function(_, event, arg1, ...)
 	if event == "ADDON_LOADED" and arg1 == addonName then
-		T3CodeDB = T3CodeDB or {}
-		ApplyDefaults(T3CodeDB, DEFAULTS)
-		ns.db = T3CodeDB
+		AmpCodeDB = AmpCodeDB or {}
+		ApplyDefaults(AmpCodeDB, DEFAULTS)
+		ns.db = AmpCodeDB
 		ns.MigrateSettings(ns.db.settings)
 		if not ns.db.session then ns.db.session = RandomToken(8) end
 		-- One token per UI session: the bridge uses it to notice /reload.

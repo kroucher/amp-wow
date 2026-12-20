@@ -182,7 +182,7 @@ local function InitOption(button, ed)
 	end
 	button.Label:SetText(ed.label)
 	if theme then
-		button.Label:SetFontObject(ed.primary and "T3ModernBodyBold" or "T3ModernBody")
+		button.Label:SetFontObject(ed.primary and "AmpModernBodyBold" or "AmpModernBody")
 		ns.Theme.SetText(button.Label, ed.primary and theme.text or theme.muted)
 	elseif ed.primary then
 		button.Label:SetTextColor(1, 1, 1)
@@ -219,9 +219,9 @@ function T:Create(parent, header, composer)
 
 	local view = CreateScrollBoxListLinearView(4, 8, 0, 0, 4)
 	view:SetElementFactory(function(factory, ed)
-		if ed.kind == "msg" then factory("T3CodeMessageRowTemplate", InitMessage)
-		elseif ed.kind == "option" then factory("T3CodeOptionRowTemplate", InitOption)
-		else factory("T3CodeNoteRowTemplate", InitNote) end
+		if ed.kind == "msg" then factory("AmpCodeMessageRowTemplate", InitMessage)
+		elseif ed.kind == "option" then factory("AmpCodeOptionRowTemplate", InitOption)
+		else factory("AmpCodeNoteRowTemplate", InitNote) end
 	end)
 	view:SetElementExtentCalculator(function(_, ed) return ed.height or 24 end)
 	ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
@@ -253,8 +253,8 @@ end
 
 -- The bridge reformats messages (markdown, escapes), so the echo is matched by
 -- time, not text: it goes once a message of yours arrives that is newer than the
--- newest message shown when you sent it. Both times come from T3 Code's clock.
--- (Message numbers won't do: T3 Code sends a bounded window and renumbers it.)
+-- newest message shown when you sent it. Both times come from Amp's clock.
+-- (Message numbers won't do: Amp sends a bounded window and renumbers it.)
 function T:AddLocalEcho(threadId, text)
 	local after
 	local v = ns.Store.data.view
@@ -275,7 +275,7 @@ end
 T.heightFix = {} -- corrected row heights, by text and width
 
 -- Without the thread's messages at send time, compare with this PC's clock, with
--- slack for a T3 Code server whose clock differs.
+-- slack for an Amp server whose clock differs.
 local function EchoArrived(echo, m)
 	if echo.after then return type(m.at) == "number" and m.at > echo.after end
 	return type(m.at) == "number" and m.at >= echo.at - 30
@@ -357,13 +357,13 @@ function T:Elements()
 	local main = ns.Main
 	if main.mode == "new" then
 		table.insert(list, Note(ns.Color("gold", "Start a new thread") .. "\n\nPick the project above, describe the task in the box below and press "
-			.. ns.Color("white", "Start") .. ". The agent runs on your computer with your T3 Code defaults.", "common-icon-forwardarrow"))
+			.. ns.Color("white", "Start") .. ". The agent runs on your computer with your Amp defaults.", "common-icon-forwardarrow"))
 		return list
 	end
 	local id = ns.viewId
 	if not id then
 		local b = ns.Store.data.bridge or {}
-		local lines = { ns.Color("gold", "T3 Code") .. (b.host and ns.Color("grey", "  on " .. b.host) or "") }
+		local lines = { ns.Color("gold", "Amp") .. (b.host and ns.Color("grey", "  on " .. b.host) or "") }
 		local active = ns.Store:Active()
 		if #active > 0 then
 			table.insert(lines, string.format("\n%d thread%s need%s you or %s working.", #active, #active == 1 and "" or "s", #active == 1 and "s" or "", #active == 1 and "is" or "are"))
@@ -387,7 +387,7 @@ function T:Elements()
 		return list
 	end
 	if v.more then
-		table.insert(list, Note(ns.Color("grey", "Earlier messages are in T3 Code."), "common-icon-undo"))
+		table.insert(list, Note(ns.Color("grey", "Earlier messages are in Amp."), "common-icon-undo"))
 	end
 	local echo = self.echo[id]
 	for _, m in ipairs(v.msgs or {}) do

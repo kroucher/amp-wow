@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Writes addon/T3Code/UI/Palettes.lua from Omarchy's built-in themes.
+// Writes addon/AmpCode/UI/Palettes.lua from Omarchy's built-in themes.
 //
 //   node tools/omarchy-themes.mjs <themes dir> [out file]
 //
@@ -83,7 +83,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(2);
   }
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const out = process.argv[3] || path.join(here, '..', 'addon', 'T3Code', 'UI', 'Palettes.lua');
+  const out = process.argv[3] || path.join(here, '..', 'addon', 'AmpCode', 'UI', 'Palettes.lua');
   const themes = readThemes(dir);
   fs.writeFileSync(out, toLua(themes));
   process.stdout.write(`wrote ${out}: ${themes.length} themes\n`);

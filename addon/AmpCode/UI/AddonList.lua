@@ -1,4 +1,4 @@
--- The game's AddOns list: hide the live-update slot addons (T3Code_S###), which
+-- The game's AddOns list: hide the live-update slot addons (AmpCode_S###), which
 -- would otherwise fill it with over a thousand entries. Only the list's data is
 -- filtered; the slots stay enabled and load on demand as before.
 --
@@ -17,7 +17,7 @@ local function IsSlot(index)
 	local v = isSlot[index]
 	if v == nil then
 		local name = C_AddOns.GetAddOnName and C_AddOns.GetAddOnName(index) or C_AddOns.GetAddOnInfo(index)
-		v = (name and name:match("^T3Code_S%d+$")) and true or false
+		v = (name and name:match("^AmpCode_S%d+$")) and true or false
 		isSlot[index] = v
 	end
 	return v
@@ -51,7 +51,7 @@ local function HideTransportSlots(provider)
 	-- Tree provider: detach the slot nodes without per-node invalidation.
 	for parent, set in pairs(byParent) do
 		if set.count == #parent.nodes then
-			-- Every child is a slot (the T3Code group): drop them all at once.
+			-- Every child is a slot (the AmpCode group): drop them all at once.
 			parent.nodes = {}
 		else
 			local kept = {}

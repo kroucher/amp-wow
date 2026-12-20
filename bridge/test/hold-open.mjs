@@ -6,11 +6,11 @@ import { POWERSHELL } from '../src/windows.js';
  * @returns {Promise<() => Promise<void>>}
  */
 export function holdOpen(file) {
-  const script = "$f = [IO.File]::Open($env:T3WOW_HOLD, 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine(); $f.Close()";
+  const script = "$f = [IO.File]::Open($env:AMPWOW_HOLD, 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); [void][Console]::In.ReadLine(); $f.Close()";
   const child = spawn(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], {
     stdio: ['pipe', 'pipe', 'inherit'],
     windowsHide: true,
-    env: { ...process.env, T3WOW_HOLD: file },
+    env: { ...process.env, AMPWOW_HOLD: file },
   });
   const closed = new Promise((resolve) => child.once('exit', resolve));
   return new Promise((resolve, reject) => {

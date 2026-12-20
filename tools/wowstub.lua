@@ -1,4 +1,4 @@
--- A permissive stand-in for the WoW client API, enough to load the T3Code addon in
+-- A permissive stand-in for the WoW client API, enough to load the AmpCode addon in
 -- plain Lua 5.1 and drive it through login, snapshots and UI interaction.
 -- Unknown methods on frames are no-ops; known getters return plausible values.
 
@@ -8,9 +8,9 @@ local Stub = { frames = {}, events = {}, tickers = {}, sounds = {}, loaded = {},
 _G.WOWSTUB = Stub
 
 -- The client to stand in for: "forever" (the default), or "classic_era"
--- (T3_STUB_FLAVOR=classic_era), which lacks some of Forever's templates, events and
+-- (AMP_STUB_FLAVOR=classic_era), which lacks some of Forever's templates, events and
 -- fonts and errors on them as the Classic Era client does.
-Stub.flavor = os.getenv("T3_STUB_FLAVOR") or "forever"
+Stub.flavor = os.getenv("AMP_STUB_FLAVOR") or "forever"
 local CLASSIC_ERA = Stub.flavor == "classic_era"
 local MISSING = CLASSIC_ERA and {
 	templates = { LargeSideTabButtonTemplate = true, ObjectiveTrackerModuleHeaderTemplate = true },
@@ -233,7 +233,7 @@ local TEMPLATE_CHILDREN = {
 
 -- The strip's cell values (0..7) as currently drawn, in order.
 function Stub.StripCells()
-	local strip = _G.T3CodeLinkStrip
+	local strip = _G.AmpCodeLinkStrip
 	local out = {}
 	if not strip or strip._shown == false then return out end
 	for _, f in ipairs(Stub.frames) do
@@ -247,7 +247,7 @@ end
 -- Where the strip's top-left corner sits, as x, y offsets down and right from the game's
 -- top-left corner. The strip is scaled so that one of its units is one physical pixel.
 function Stub.StripOrigin()
-	local strip = _G.T3CodeLinkStrip
+	local strip = _G.AmpCodeLinkStrip
 	for _, pt in ipairs(strip and strip._points or {}) do
 		if pt[1] == "TOPLEFT" and pt[2] == _G.UIParent then return pt[4] or 0, -(pt[5] or 0) end
 	end
@@ -359,13 +359,13 @@ _G.C_AddOns = {
 	GetAddOnName = function(index) return Stub.addonNames[index] end,
 	GetAddOnInfo = function(index) return Stub.addonNames[index] end,
 	DoesAddOnExist = function(name)
-		local n = tonumber(name:match("T3Code_S(%d+)"))
+		local n = tonumber(name:match("AmpCode_S(%d+)"))
 		return n ~= nil and n <= Stub.slotCount
 	end,
 	IsAddOnLoaded = function(name) return Stub.loadedSlots[name] or (name == "Blizzard_ObjectiveTracker" and not CLASSIC_ERA) end,
 	LoadAddOn = function(name)
 		Stub.loadedSlots[name] = true
-		local n = tonumber(name:match("T3Code_S(%d+)"))
+		local n = tonumber(name:match("AmpCode_S(%d+)"))
 		local file = Stub.slotData[n] or Stub.slotData.default
 		if file then
 			local chunk = assert(loadfile(file))

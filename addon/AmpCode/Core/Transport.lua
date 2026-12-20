@@ -1,4 +1,4 @@
--- The link to the t3code-wow bridge.
+-- The link to the amp-wow bridge.
 --
 -- Addons can't open sockets or read files, so this uses three things the client
 -- does allow (measured on live Forever clients; see docs/ARCHITECTURE.md):
@@ -6,7 +6,7 @@
 --  out   A strip of colored squares in the top-left corner that the bridge reads
 --        with a screen capture. It carries a status record and queued commands,
 --        and is only drawn until the bridge acknowledges it (usually < 1 s).
---  in    Load-on-demand "slot" addons (T3Code_S001...). LoadAddOn reads a slot's
+--  in    Load-on-demand "slot" addons (AmpCode_S001...). LoadAddOn reads a slot's
 --        Lua from disk when it loads, so the bridge writes a snapshot there first.
 --        Each slot loads once per UI session; /reload frees them all.
 --  ping  "Bells": large silent .wav files the bridge fills or empties to say "a new
@@ -23,8 +23,8 @@ local Crypto = ns.Crypto
 local T = {}
 ns.Transport = T
 
-local SLOT_FMT = "T3Code_S%03d"
-local SIG_FMT = "Interface\\AddOns\\T3Code\\Signals\\%05d.wav"
+local SLOT_FMT = "AmpCode_S%03d"
+local SIG_FMT = "Interface\\AddOns\\AmpCode\\Signals\\%05d.wav"
 local CELL = 3 -- physical pixels per strip square
 -- Physical pixels between the strip and the game's top-left corner, across and down.
 -- Desktops that round window corners (Windows 11 tools, compositors) cut into that
@@ -56,7 +56,7 @@ local function SlotName(i)
 end
 
 ---------------------------------------------------------------------------
--- Link keys. File-local on purpose: `ns` is exported as the T3Code global, and
+-- Link keys. File-local on purpose: `ns` is exported as the AmpCode global, and
 -- nothing outside this file needs the keys.
 
 local link -- { hex, enc, mac = HMAC function }
@@ -75,7 +75,7 @@ local function SetKeys(hex)
 		-- only sees new files after a restart.
 		if not T.needsRestart then
 			T.needsRestart = true
-			ns.Print("T3 Code was updated with new files. Quit and restart the game (a /reload isn't enough) to finish.")
+			ns.Print("Amp was updated with new files. Quit and restart the game (a /reload isn't enough) to finish.")
 		end
 		return false
 	end
@@ -214,7 +214,7 @@ function T:LoadNextSlot(why)
 	local name = SlotName(self.slotCursor)
 	self.slotCursor = self.slotCursor + 1
 	self.lastLoadAt = now
-	T3Code_Inbox = nil
+	AmpCode_Inbox = nil
 	local loaded, reason = C_AddOns.LoadAddOn(name)
 	if not loaded and reason == "DISABLED" then
 		C_AddOns.EnableAddOn(name)
@@ -227,8 +227,8 @@ function T:LoadNextSlot(why)
 	end
 	self.loads = self.loads + 1
 	local fresh = false
-	local data = T3Code_Inbox
-	T3Code_Inbox = nil
+	local data = AmpCode_Inbox
+	AmpCode_Inbox = nil
 	if type(data) == "table" then
 		local newKeys = SetKeys(data.key)
 		data.key = nil
@@ -413,7 +413,7 @@ local cells = {}
 
 local function EnsureStrip()
 	if strip then return strip end
-	strip = CreateFrame("Frame", "T3CodeLinkStrip", UIParent)
+	strip = CreateFrame("Frame", "AmpCodeLinkStrip", UIParent)
 	strip:SetFrameStrata("TOOLTIP")
 	strip:SetFrameLevel(9999)
 	strip:SetIgnoreParentScale(true)
@@ -487,7 +487,7 @@ function T:BridgeState()
 	local age = time() - (self.bridgeNow or 0)
 	local limit = ns.windowOpen and 200 or 900
 	if age > limit then return "stale" end
-	-- With T3 Code offline nothing sent could run anyway, so that is what to say first.
+	-- With Amp offline nothing sent could run anyway, so that is what to say first.
 	if ns.Store.data.bridge and ns.Store.data.bridge.t3 ~= "connected" then return "t3offline" end
 	-- Updates arrive, but what we draw goes unanswered: the bridge can't read the strip.
 	-- It takes an update since the strip went unanswered to show the bridge is running:

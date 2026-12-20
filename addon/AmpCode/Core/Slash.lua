@@ -2,14 +2,14 @@
 
 local _, ns = ...
 
-BINDING_HEADER_T3CODE = "T3 Code"
-BINDING_NAME_T3CODE_TOGGLE = "Open or close T3 Code"
-BINDING_NAME_T3CODE_NEW = "Start a new thread"
-BINDING_NAME_T3CODE_TALK = "Push to talk (dictation)"
-BINDING_NAME_T3CODE_READ = "Read the latest reply aloud"
-BINDING_NAME_T3CODE_HUSH = "Stop reading aloud"
+BINDING_HEADER_AMPCODE = "Amp"
+BINDING_NAME_AMPCODE_TOGGLE = "Open or close Amp"
+BINDING_NAME_AMPCODE_NEW = "Start a new thread"
+BINDING_NAME_AMPCODE_TALK = "Push to talk (dictation)"
+BINDING_NAME_AMPCODE_READ = "Read the latest reply aloud"
+BINDING_NAME_AMPCODE_HUSH = "Stop reading aloud"
 
-function T3Code_Binding(action, keystate)
+function AmpCode_Binding(action, keystate)
 	if action == "toggle" then
 		ns.Launcher:Open()
 	elseif action == "new" then
@@ -35,7 +35,7 @@ function T3Code_Binding(action, keystate)
 	end
 end
 
-function T3Code_OnAddonCompartmentClick(_, button)
+function AmpCode_OnAddonCompartmentClick(_, button)
 	if button == "RightButton" then
 		ns.Main:Open()
 		ns.Main:ShowPage("settings")
@@ -44,20 +44,20 @@ function T3Code_OnAddonCompartmentClick(_, button)
 	end
 end
 
-function T3Code_OnAddonCompartmentEnter(_, menuButtonFrame)
+function AmpCode_OnAddonCompartmentEnter(_, menuButtonFrame)
 	GameTooltip:SetOwner(menuButtonFrame, "ANCHOR_LEFT")
-	GameTooltip:SetText("T3 Code", 1, 0.82, 0)
+	GameTooltip:SetText("Amp", 1, 0.82, 0)
 	local active = ns.Store:Active()
 	GameTooltip:AddLine(#active > 0 and (#active .. " active thread" .. (#active == 1 and "" or "s")) or "Nothing running", 1, 1, 1)
 	GameTooltip:AddLine("Click to open, right-click for settings", 0.6, 0.6, 0.6)
 	GameTooltip:Show()
 end
 
-function T3Code_OnAddonCompartmentLeave()
+function AmpCode_OnAddonCompartmentLeave()
 	GameTooltip:Hide()
 end
 
--- Step-by-step check of everything between the game and T3 Code.
+-- Step-by-step check of everything between the game and Amp.
 function ns.SelfTest()
 	local T = ns.Transport
 	local b = ns.Store.data.bridge or {}
@@ -67,21 +67,21 @@ function ns.SelfTest()
 		ns.Print((pass and ok or bad) .. " " .. text .. ((not pass and fix) and ns.ChatColor("grey", " — " .. fix) or ""))
 	end
 	ns.Print("|c" .. ns.COLORS.gold .. "Self-test|r")
-	line(T.slotCount > 0, string.format("live-update files: %d found", T.slotCount), "run t3code-wow install, then fully restart the game")
+	line(T.slotCount > 0, string.format("live-update files: %d found", T.slotCount), "run amp-wow install, then fully restart the game")
 	T:SelfTest(function(result)
 		line(result == "ok", "update bells: " .. result .. (result == "ok" and (" (" .. tostring(T.channel) .. " channel)") or ""),
 			"turn game sound on; the addon falls back to slower polling until then")
 	end)
 	local age = T.bridgeNow and (time() - T.bridgeNow) or nil
-	line(age ~= nil and age < 300, "bridge: " .. (b.version and ("t3code-wow " .. b.version) or "not heard from") .. (age and string.format(", last update %ds ago", age) or ""),
-		"check `t3code-wow status` on your desktop")
-	line(b.t3 == "connected", "T3 Code on this computer: " .. tostring(b.t3), b.t3err)
+	line(age ~= nil and age < 300, "bridge: " .. (b.version and ("amp-wow " .. b.version) or "not heard from") .. (age and string.format(", last update %ds ago", age) or ""),
+		"check `amp-wow status` on your desktop")
+	line(b.t3 == "connected", "Amp on this computer: " .. tostring(b.t3), b.t3err)
 	for _, e in ipairs(b.envs or {}) do
-		if not e["local"] then line(e.state == "connected", "T3 Code on " .. e.label .. ": " .. tostring(e.state), "check that machine is on and reachable") end
+		if not e["local"] then line(e.state == "connected", "Amp on " .. e.label .. ": " .. tostring(e.state), "check that machine is on and reachable") end
 	end
 	line(T:SlotsLeft() > 40, string.format("live updates left: %d of %d", T:SlotsLeft(), T.slotCount), "/reload to free a fresh set")
 	local errs = ns.db.errors or {}
-	line(#errs == 0, string.format("addon errors recorded: %d", #errs), "/t3 errors to see them")
+	line(#errs == 0, string.format("addon errors recorded: %d", #errs), "/amp errors to see them")
 	-- Round trip: show the strip and time the bridge's acknowledgement.
 	T:Touch()
 	local seq, started = T.stripSeq, GetTime()
@@ -94,7 +94,7 @@ function ns.SelfTest()
 		elseif elapsed > 8 then
 			ticker:Cancel()
 			line(false, "round trip to the bridge: no answer in 8s",
-				"is the game window visible on screen? `t3code-wow status --log` shows what the bridge sees")
+				"is the game window visible on screen? `amp-wow status --log` shows what the bridge sees")
 		end
 	end)
 end
@@ -102,13 +102,13 @@ end
 local function Status()
 	local T = ns.Transport
 	local b = ns.Store.data.bridge or {}
-	ns.Print(string.format("link %s · T3 %s · %d threads · live updates left %d/%d · signals %s · queued %d",
+	ns.Print(string.format("link %s · Amp %s · %d threads · live updates left %d/%d · signals %s · queued %d",
 		T:BridgeState(), b.t3 or "?", #ns.Store.data.threads, T:SlotsLeft(), T.slotCount, T.signals .. " (" .. tostring(T.channel) .. ", " .. tostring(T.selfTests or 0) .. " tests)", #T.queue))
 end
 
-SLASH_T3CODE1 = "/t3"
-SLASH_T3CODE2 = "/t3code"
-SlashCmdList.T3CODE = function(msg)
+SLASH_AMPCODE1 = "/amp"
+SLASH_AMPCODE2 = "/ampcode"
+SlashCmdList.AMPCODE = function(msg)
 	msg = strtrim(msg or "")
 	local cmd, rest = msg:match("^(%S*)%s*(.-)$")
 	cmd = (cmd or ""):lower()
@@ -157,13 +157,13 @@ SlashCmdList.T3CODE = function(msg)
 				local e = list[i]
 				ns.Print(ns.ChatColor("grey", date("%H:%M:%S", e.t)) .. " " .. ns.ChatColor("red", e.msg))
 			end
-			ns.Print(ns.ChatColor("grey", "(/t3 errors clear to reset. They're also saved with the addon's data on /reload.)"))
+			ns.Print(ns.ChatColor("grey", "(/amp errors clear to reset. They're also saved with the addon's data on /reload.)"))
 		end
 	else
-		ns.Print("/t3 — open the window")
-		ns.Print("/t3 new [text] — start a new thread")
-		ns.Print("/t3 report [what went wrong] — diagnostics + screenshot into the message box")
-		ns.Print("/t3 shot — attach a screenshot to your next message")
-		ns.Print("/t3 selftest | usage | settings | status | tracker | unlock | lock | hush | errors")
+		ns.Print("/amp — open the window")
+		ns.Print("/amp new [text] — start a new thread")
+		ns.Print("/amp report [what went wrong] — diagnostics + screenshot into the message box")
+		ns.Print("/amp shot — attach a screenshot to your next message")
+		ns.Print("/amp selftest | usage | settings | status | tracker | unlock | lock | hush | errors")
 	end
 end

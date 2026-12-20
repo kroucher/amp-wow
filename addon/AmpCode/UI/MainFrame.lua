@@ -1,4 +1,4 @@
--- The T3 Code window: a standard portrait frame with the thread list on the left,
+-- The Amp window: a standard portrait frame with the thread list on the left,
 -- the selected thread on the right, and side tabs for usage and settings.
 
 local _, ns = ...
@@ -154,7 +154,7 @@ end
 
 function M:Create()
 	if self.frame then return self.frame end
-	local f = CreateFrame("Frame", "T3CodeFrame", UIParent, "ButtonFrameTemplate")
+	local f = CreateFrame("Frame", "AmpCodeFrame", UIParent, "ButtonFrameTemplate")
 	self.frame = f
 	f:SetSize(WIDTH, HEIGHT)
 	local savedSize = ns.db.settings.windowSize
@@ -169,7 +169,7 @@ function M:Create()
 	f:SetClampedToScreen(true)
 	f:EnableMouse(true)
 	f:Hide()
-	f:SetTitle("T3 Code")
+	f:SetTitle("Amp")
 	f:SetPortraitToAsset(ns.media .. "portrait")
 	-- The modern design hides the game's ornate frame and paints its own: the
 	-- theme's background, an accent edge, and the title on that same ground. The
@@ -235,16 +235,16 @@ function M:Create()
 				f.Inset:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -2, BAR_CLEAR)
 			end
 		end
-		f.ModernTitle = f:CreateFontString(nil, "ARTWORK", "T3ModernTitle")
+		f.ModernTitle = f:CreateFontString(nil, "ARTWORK", "AmpModernTitle")
 		f.ModernTitle:SetPoint("LEFT", f, "TOPLEFT", 12, -(BAND_H / 2))
-		f.ModernTitle:SetText("T3 Code")
+		f.ModernTitle:SetText("Amp")
 		-- Near-white. The accent stays on what's selected.
 		Theme.SetText(f.ModernTitle, theme.text)
 		-- A quiet × in the band's corner, no button chrome.
 		local close = CreateFrame("Button", nil, f)
 		close:SetSize(16, 16)
 		close:SetPoint("TOPRIGHT", -6, -3)
-		close.Text = close:CreateFontString(nil, "ARTWORK", "T3ModernBody")
+		close.Text = close:CreateFontString(nil, "ARTWORK", "AmpModernBody")
 		close.Text:SetPoint("CENTER", 0, 0)
 		close.Text:SetText("×")
 		local closeHl = Theme.Solid(close, theme.hover, "HIGHLIGHT")
@@ -255,8 +255,8 @@ function M:Create()
 	end
 	-- The name is what matters in UISpecialFrames, and it survives rebuilds.
 	local named
-	for _, n in ipairs(UISpecialFrames) do if n == "T3CodeFrame" then named = true end end
-	if not named then tinsert(UISpecialFrames, "T3CodeFrame") end
+	for _, n in ipairs(UISpecialFrames) do if n == "AmpCodeFrame" then named = true end end
+	if not named then tinsert(UISpecialFrames, "AmpCodeFrame") end
 
 	-- Drag by the title bar.
 	local drag = CreateFrame("Frame", nil, f)
@@ -287,12 +287,12 @@ function M:Create()
 	f.Status:SetWidth(WIDTH - 220)
 	if theme then
 		-- Same row as the title, so the thread name doesn't take a second line.
-		f.Subtitle:SetFontObject("T3ModernSmallDim")
+		f.Subtitle:SetFontObject("AmpModernSmallDim")
 		f.Subtitle:ClearAllPoints()
 		f.Subtitle:SetPoint("LEFT", f.ModernTitle, "RIGHT", 12, 0)
 		f.Subtitle:SetJustifyH("LEFT")
 		f.Subtitle:SetWordWrap(false)
-		f.Status:SetFontObject("T3ModernSmall")
+		f.Status:SetFontObject("AmpModernSmall")
 		f.Status:ClearAllPoints()
 		f.Status:SetJustifyH("RIGHT")
 		f.Status:SetWordWrap(false)
@@ -508,7 +508,7 @@ function M:CreateThreadsPage(page)
 	end)
 	header.Archive:SetPoint("RIGHT", header.Action, "LEFT", -4, 0)
 	header.Archive:Hide()
-	-- Snooze: a button that opens the shared list of T3's snooze presets, so it carries
+	-- Snooze: a button that opens the shared list of Amp's snooze presets, so it carries
 	-- what the list reads from its owner. On a snoozed thread it wakes it instead.
 	header.Snooze = UI.Button(header, "Snooze", 86, function() M:SnoozeAction() end)
 	header.Snooze:SetPoint("RIGHT", header.Action, "LEFT", -4, 0)
@@ -526,9 +526,9 @@ function M:CreateThreadsPage(page)
 	UI.Tooltip(header.Snooze, function(self) return self:GetText() end, function()
 		local t = ns.Store:Thread(ns.viewId)
 		if t and t.s == "snoozed" then return "Bring this thread back to the Open list now." end
-		return "Hide this thread until a time you pick. The times are the snooze presets from T3 Code's settings."
+		return "Hide this thread until a time you pick. The times are the snooze presets from Amp's settings."
 	end)
-	UI.Tooltip(header.Archive, "Archive", "Hide this thread from the list (it stays in T3 Code's archive).")
+	UI.Tooltip(header.Archive, "Archive", "Hide this thread from the list (it stays in Amp's archive).")
 	header.Project = UI.Dropdown(header, 176, function(value)
 		M.newProject = value
 		M.newModel, M.newEffort = nil, nil
@@ -538,7 +538,7 @@ function M:CreateThreadsPage(page)
 	header.Project:Hide()
 	-- The model: for the new thread, or the open thread's next runs. Only a deliberate
 	-- pick from the list changes it (no wheel or right-click stepping), because each
-	-- change on a thread is a command to T3.
+	-- change on a thread is a command to Amp.
 	local function ListOnly(dd)
 		dd:SetScript("OnClick", function(self) UI.OpenList(self) end)
 		dd:EnableMouseWheel(false)
@@ -558,7 +558,7 @@ function M:CreateThreadsPage(page)
 	composer:SetHeight(COMPOSER_H)
 	right.ComposerInset = composer
 
-	local box = CreateFrame("Frame", nil, composer, theme and "T3CodeComposerModernTemplate" or "T3CodeComposerTemplate")
+	local box = CreateFrame("Frame", nil, composer, theme and "AmpCodeComposerModernTemplate" or "AmpCodeComposerTemplate")
 	box:SetPoint("TOPLEFT", 8, -6)
 	box:SetPoint("BOTTOMRIGHT", -8, 18)
 	box:RegisterCallback("OnEnterPressed", function()
@@ -651,7 +651,7 @@ function M:CreateButtonBar(f)
 	bar.Shot:SetScript("OnClick", function(_, button)
 		if button == "RightButton" then M:RemoveScreenshots() else M:AttachScreenshot() end
 	end)
-	UI.Tooltip(bar.Shot, "Attach a screenshot", "Adds a screenshot of the game to your next message. Right-click to remove it. /t3 report also adds diagnostics.")
+	UI.Tooltip(bar.Shot, "Attach a screenshot", "Adds a screenshot of the game to your next message. Right-click to remove it. /amp report also adds diagnostics.")
 	UI.Tooltip(bar.Speak, nil, function()
 		return ns.Reading() and "Stop reading aloud." or "Read the latest reply aloud."
 	end)
@@ -809,7 +809,7 @@ function M:StartNewThread(projectId)
 	self.composer:SetFocus()
 end
 
--- T3's snooze presets as the bridge resolved them: { k = id, l = label, w = time }.
+-- Amp's snooze presets as the bridge resolved them: { k = id, l = label, w = time }.
 function M:SnoozeOptions()
 	local options = {}
 	local bridge = ns.Store.data.bridge
@@ -829,7 +829,7 @@ function M:OpenCustomSnooze()
 	local p = self.snoozePanel
 	if not p then
 		local header = self.frame.Pages.threads.Right.Header
-		p = CreateFrame("Frame", "T3CodeSnoozePanel", self.frame)
+		p = CreateFrame("Frame", "AmpCodeSnoozePanel", self.frame)
 		p:SetFrameStrata("FULLSCREEN_DIALOG")
 		p:SetToplevel(true)
 		p:SetSize(272, 112)
@@ -871,7 +871,7 @@ function M:OpenCustomSnooze()
 			local well = Theme.Solid(p.Box, theme.panel)
 			well:SetPoint("TOPLEFT", -6, 0)
 			well:SetPoint("BOTTOMRIGHT")
-			p.Box:SetFontObject("T3ModernBody")
+			p.Box:SetFontObject("AmpModernBody")
 			p.Box:SetTextInsets(0, 4, 0, 0)
 			local edge = CreateFrame("Frame", nil, p.Box)
 			edge:SetPoint("TOPLEFT", -6, 0)
@@ -888,7 +888,7 @@ function M:OpenCustomSnooze()
 		p.Hint:SetText("Try 45m, 3h, 2d, 5pm, tomorrow 9am or fri 3pm.")
 		p:SetScript("OnHide", function() p.Box:ClearFocus() end)
 		p:Hide()
-		tinsert(UISpecialFrames, "T3CodeSnoozePanel")
+		tinsert(UISpecialFrames, "AmpCodeSnoozePanel")
 		self.snoozePanel = p
 	end
 	p.threadId = t.id
@@ -963,7 +963,7 @@ function M:Send(textOverride)
 		local worktree = ns.db.settings.newWorktree and "1" or nil
 		local id
 		if effort or worktree then
-			-- An empty model means T3 Code's default, at this level.
+			-- An empty model means Amp's default, at this level.
 			id = ns.Transport:Send("new", self.newProject, text, instanceId or "", slug or "", effort or "", worktree)
 		else
 			id = ns.Transport:Send("new", self.newProject, text, instanceId, slug)
@@ -1082,8 +1082,8 @@ function M:Report(note)
 	if not ns.viewId and self.mode ~= "new" then self:StartNewThread() end
 	local T = ns.Transport
 	local b = ns.Store.data.bridge or {}
-	local lines = { "--- T3 Code for World of Warcraft diagnostics ---" }
-	table.insert(lines, string.format("addon %s, bridge %s, T3 %s (%s)", ns.version, b.version or "?", b.t3 or "?", b.server or "?"))
+	local lines = { "--- Amp for World of Warcraft diagnostics ---" }
+	table.insert(lines, string.format("addon %s, bridge %s, Amp %s (%s)", ns.version, b.version or "?", b.t3 or "?", b.server or "?"))
 	table.insert(lines, string.format("link %s, signals %s via %s, live updates left %d/%d, queued %d", T:BridgeState(), T.signals, tostring(T.channel), T:SlotsLeft(), T.slotCount, #T.queue))
 	if b.envs then
 		local m = {}
@@ -1188,17 +1188,17 @@ end
 
 local LINK_TEXT = {
 	connected = { "green", "Connected" },
-	waiting = { "orange", "Waiting for the bridge… (run t3code-wow install on your desktop)" },
-	stale = { "red", "Bridge not responding — is t3code-wow running?" },
-	t3offline = { "red", "Bridge connected, but T3 Code is offline" },
-	unheard = { "red", "T3 Code can't hear the game. Keep its top-left corner uncovered, and check t3code-wow status on your desktop." },
+	waiting = { "orange", "Waiting for the bridge… (run amp-wow install on your desktop)" },
+	stale = { "red", "Bridge not responding — is amp-wow running?" },
+	t3offline = { "red", "Bridge connected, but Amp is offline" },
+	unheard = { "red", "Amp can't hear the game. Keep its top-left corner uncovered, and check amp-wow status on your desktop." },
 	exhausted = { "orange", "Live updates paused — /reload to resume" },
 }
 
 function M:StatusLine()
 	local T = ns.Transport
 	if T.slotError == "MISSING" then
-		return ns.Color("red", "Live-update files missing — run t3code-wow install, then restart WoW")
+		return ns.Color("red", "Live-update files missing — run amp-wow install, then restart WoW")
 	end
 	local state = T:BridgeState()
 	local entry = LINK_TEXT[state] or LINK_TEXT.waiting
@@ -1303,7 +1303,7 @@ function M:Refresh()
 		header.Project:Hide()
 		f.Bar.Send:SetText("Send")
 		if t then
-			-- A subagent is run by the thread that started it, as in T3 Code, so it has
+			-- A subagent is run by the thread that started it, as in Amp, so it has
 			-- no Settle, Snooze or model of its own to pick here.
 			local fam = ns.Store:Family()
 			local subagent = fam and fam.up and fam.up.k == "sub" or false
@@ -1388,14 +1388,14 @@ end
 -- Model picker
 
 -- The model the player picked for the new thread, now or last time in this project.
--- Nil means T3 Code picks when the thread starts.
+-- Nil means Amp picks when the thread starts.
 function M:ChosenNewModel()
 	if self.newModel then return self.newModel end
 	local saved = self.newProject and ns.db.models[self.newProject]
 	if ns.Store:Offers(ns.Store.EnvOf(self.newProject), saved) then return saved end
 end
 
--- What the picker shows: the chosen model, else T3 Code's default for the project.
+-- What the picker shows: the chosen model, else Amp's default for the project.
 function M:NewThreadModel()
 	local chosen = self:ChosenNewModel()
 	if chosen then return chosen end
@@ -1407,7 +1407,7 @@ function M:NewThreadModel()
 	end
 end
 
--- The open thread's model, or the one just picked for it until T3 confirms it.
+-- The open thread's model, or the one just picked for it until Amp confirms it.
 function M:ThreadModel(t)
 	local current = ns.Store.ModelKey(t.mi, t.m)
 	local pending = self.pendingModel
@@ -1470,7 +1470,7 @@ function M:ChosenNewEffort()
 	if ns.Store.HasOption(options, saved) then return saved end
 end
 
--- The open thread's reasoning level, or the one just picked for it until T3 confirms it.
+-- The open thread's reasoning level, or the one just picked for it until Amp confirms it.
 function M:ThreadEffort(t)
 	local pending = self.pendingEffort
 	if pending and pending.thread == t.id then
@@ -1492,7 +1492,7 @@ function M:SetupEffortDropdown()
 		current = self:ChosenNewEffort()
 		local p = ns.Store.projectsById[self.newProject or ""]
 		if not current then
-			-- What the bridge would carry over: T3's own pick when it's this model,
+			-- What the bridge would carry over: Amp's own pick when it's this model,
 			-- else the level last used with the model.
 			if p and p.dm == model then current = p.de else current = ns.Store:LastEffort(env, model) end
 		end
@@ -1646,7 +1646,7 @@ ns:On("CommandResult", function(r)
 	if r.ok == false and M.pendingSnooze and r.id == M.pendingSnooze.cmd then M.pendingSnooze = nil end
 	if r.ok == false and r.msg then
 		ns.Print(ns.ChatColor("red", r.msg))
-		if UIErrorsFrame then UIErrorsFrame:AddMessage("T3 Code: " .. r.msg, 1, 0.2, 0.2) end
+		if UIErrorsFrame then UIErrorsFrame:AddMessage("Amp: " .. r.msg, 1, 0.2, 0.2) end
 	end
 	if r.ok == false then
 		local refused

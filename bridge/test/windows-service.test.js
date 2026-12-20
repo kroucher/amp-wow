@@ -13,7 +13,7 @@ const windowsOnly = { skip: process.platform !== 'win32' && 'needs Task Schedule
 const FAKE_BRIDGE = fileURLToPath(new URL('./fake-bridge.mjs', import.meta.url));
 const RUN_SUPERVISOR = fileURLToPath(new URL('./run-supervisor.mjs', import.meta.url));
 
-function sandbox(name = 't3wow-service-') {
+function sandbox(name = 'ampwow-service-') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), name));
   const journal = path.join(dir, 'journal');
   return {
@@ -93,7 +93,7 @@ function record(box, running) {
 }
 
 test('the task runs its command behind conhost with every part quoted, and a folder called "Tom & Jerry" stays whole', () => {
-  const command = ['C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Tom & Jerry\\.local\\share\\t3code-wow\\bridge\\bin\\t3code-wow.js', 'supervise'];
+  const command = ['C:\\Program Files\\nodejs\\node.exe', 'C:\\Users\\Tom & Jerry\\.local\\share\\amp-wow\\bridge\\bin\\amp-wow.js', 'supervise'];
   const xml = taskXml({ user: 'PC\\Tom & <Jerry>', command });
   assert.doesNotMatch(xml, /&(?!amp;|lt;|gt;)/, 'every & in the definition is escaped');
   const text = (tag) => new RegExp(`<${tag}>(.*?)</${tag}>`).exec(xml)[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
@@ -198,21 +198,21 @@ test('a bridge that outlived its supervisor: the next supervisor waits for it to
   }
 });
 
-const throwaway = () => `t3code-wow-test-${process.pid}-${Date.now()}`;
+const throwaway = () => `amp-wow-test-${process.pid}-${Date.now()}`;
 
 function ask(script, env) {
   return spawnSync(POWERSHELL, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, env: { ...process.env, ...env } }).stdout.trim();
 }
 
 function registered(name) {
-  const script = "$t = Get-ScheduledTask -TaskName $env:T3WOW_TASK -ErrorAction SilentlyContinue; if ($t) { @{ limit = $t.Settings.ExecutionTimeLimit; mainsOnly = $t.Settings.DisallowStartIfOnBatteries; stopOnBattery = $t.Settings.StopIfGoingOnBatteries; priority = $t.Settings.Priority; second = \"$($t.Settings.MultipleInstances)\"; logon = \"$($t.Principal.LogonType)\"; level = \"$($t.Principal.RunLevel)\" } | ConvertTo-Json }";
-  const found = ask(script, { T3WOW_TASK: name });
+  const script = "$t = Get-ScheduledTask -TaskName $env:AMPWOW_TASK -ErrorAction SilentlyContinue; if ($t) { @{ limit = $t.Settings.ExecutionTimeLimit; mainsOnly = $t.Settings.DisallowStartIfOnBatteries; stopOnBattery = $t.Settings.StopIfGoingOnBatteries; priority = $t.Settings.Priority; second = \"$($t.Settings.MultipleInstances)\"; logon = \"$($t.Principal.LogonType)\"; level = \"$($t.Principal.RunLevel)\" } | ConvertTo-Json }";
+  const found = ask(script, { AMPWOW_TASK: name });
   return found ? JSON.parse(found) : null;
 }
 
 function processesUnder(dir) {
-  const script = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:T3WOW_DIR) } | ForEach-Object { $_.ProcessId }";
-  return ask(script, { T3WOW_DIR: dir }).split(/\r?\n/).filter(Boolean).map(Number);
+  const script = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:AMPWOW_DIR) } | ForEach-Object { $_.ProcessId }";
+  return ask(script, { AMPWOW_DIR: dir }).split(/\r?\n/).filter(Boolean).map(Number);
 }
 
 function endProcessesUnder(dir) {
@@ -220,7 +220,7 @@ function endProcessesUnder(dir) {
 }
 
 test('Task Scheduler takes the task from a normal user, keeps its settings, and runs it with its arguments whole', windowsOnly, async () => {
-  const box = sandbox('t3wow é & task-');
+  const box = sandbox('ampwow é & task-');
   const marker = path.join(box.dir, 'ran.json');
   const script = path.join(box.dir, 'mark.cjs');
   fs.writeFileSync(script, "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(2)))");
@@ -246,7 +246,7 @@ test('Task Scheduler takes the task from a normal user, keeps its settings, and 
 });
 
 test('stopping the task ends everything under it, and a restart or an update never has two bridges running', windowsOnly, async (t) => {
-  const box = sandbox('t3wow é & tree-');
+  const box = sandbox('ampwow é & tree-');
   const name = throwaway();
   const file = path.join(box.dir, 'task.xml');
   const command = (...bridgeOptions) => [process.execPath, RUN_SUPERVISOR, box.logFile, box.runningFile, '200', ...box.bridge(...bridgeOptions)];

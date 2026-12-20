@@ -103,7 +103,7 @@ local function CreateRow(button)
 
 	-- GameFontNormal is the game's gold. In the modern window a thread title is the
 	-- foreground, and the accent is reserved for the selected row.
-	local title = button:CreateFontString(nil, "ARTWORK", theme and "T3ModernBody" or "GameFontNormal")
+	local title = button:CreateFontString(nil, "ARTWORK", theme and "AmpModernBody" or "GameFontNormal")
 	title:SetPoint("TOPLEFT", 18, -7)
 	title:SetPoint("RIGHT", -74, 0)
 	title:SetJustifyH("LEFT")
@@ -159,7 +159,7 @@ local function InitRow(button, ed)
 	local theme = ns.Theme.Get()
 	-- The selected thread is bold, the kit's one change of weight; set the face
 	-- before measuring the title against the row.
-	if theme then button.Title:SetFontObject(selected and "T3ModernBodyBold" or "T3ModernBody") end
+	if theme then button.Title:SetFontObject(selected and "AmpModernBodyBold" or "AmpModernBody") end
 	button.Title:SetText(t.title)
 	local rowW = button:GetWidth() or 0
 	TrimTo(button.Title, t.title, rowW - 18 - 78)
@@ -231,9 +231,9 @@ function L:Create(parent)
 	local view = CreateScrollBoxListLinearView(2, 2, 2, 2, 2)
 	view:SetElementFactory(function(factory, ed)
 		if ed.header then
-			factory("T3CodeGroupHeaderTemplate", InitHeader)
+			factory("AmpCodeGroupHeaderTemplate", InitHeader)
 		elseif ed.empty then
-			factory("T3CodeEmptyRowTemplate", function(frame)
+			factory("AmpCodeEmptyRowTemplate", function(frame)
 				if not frame.Text then
 					frame.Text = frame:CreateFontString(nil, "ARTWORK", ns.UI.Font("GameFontDisable"))
 					frame.Text:SetPoint("LEFT", 18, 0)
@@ -243,7 +243,7 @@ function L:Create(parent)
 				frame.Text:SetText(ed.empty)
 			end)
 		else
-			factory("T3CodeThreadRowTemplate", InitRow)
+			factory("AmpCodeThreadRowTemplate", InitRow)
 		end
 	end)
 	view:SetElementExtentCalculator(function(_, ed)
@@ -314,7 +314,7 @@ function L:Refresh(force)
 	if ns.Store.applied == 0 then
 		dp:Insert({ empty = "Waiting for the bridge…" })
 	elseif (ns.Store.data.older or 0) > 0 and not s.collapsed.settled then
-		dp:Insert({ empty = string.format("+%d older settled threads in T3 Code", ns.Store.data.older) })
+		dp:Insert({ empty = string.format("+%d older settled threads in Amp", ns.Store.data.older) })
 	end
 	self.scrollBox:SetDataProvider(dp, ScrollBoxConstants.RetainScrollPosition)
 	ns:Fire("ListRebuilt")

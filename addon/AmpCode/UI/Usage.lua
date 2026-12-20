@@ -147,7 +147,7 @@ function U:Refresh()
 	end
 	self.content:SetHeight(-y + 10)
 	if #usage == 0 then
-		self.empty:SetText(ns.Store.applied == 0 and "Waiting for the bridge…" or "None of your T3 Code providers report usage limits right now.")
+		self.empty:SetText(ns.Store.applied == 0 and "Waiting for the bridge…" or "None of your Amp providers report usage limits right now.")
 		self.empty:Show()
 	else
 		self.empty:Hide()

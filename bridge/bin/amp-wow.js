@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// t3code-wow: install and run the T3 Code bridge for World of Warcraft: Forever or Classic Era.
+// amp-wow: install and run the Amp bridge for World of Warcraft: Forever or Classic Era.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,9 +20,9 @@ const BRIDGE_ROOT = path.resolve(HERE, '..');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
-const DATA_DIR = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 't3code-wow');
-const BIN_LINK = path.join(os.homedir(), '.local/bin/t3code-wow');
-const BIN_SHIM = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local'), 'Microsoft/WindowsApps/t3code-wow.cmd');
+const DATA_DIR = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'amp-wow');
+const BIN_LINK = path.join(os.homedir(), '.local/bin/amp-wow');
+const BIN_SHIM = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local'), 'Microsoft/WindowsApps/amp-wow.cmd');
 const RERUN = WIN ? 'run the install command again' : 'run ./install.sh again';
 const DEFAULT_SLOTS = 1200;
 
@@ -119,18 +119,18 @@ function bridgeCommand() {
       return false;
     }
   });
-  return [(MAC && linked) || process.execPath, path.join(BRIDGE_ROOT, 'bin', 't3code-wow.js'), 'run'];
+  return [(MAC && linked) || process.execPath, path.join(BRIDGE_ROOT, 'bin', 'amp-wow.js'), 'run'];
 }
 
 const systemd = {
-  name: 't3code-wow.service',
-  file: path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd/user', 't3code-wow.service'),
+  name: 'amp-wow.service',
+  file: path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd/user', 'amp-wow.service'),
   kind: 'user service',
   install() {
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
     fs.writeFileSync(this.file, [
       '[Unit]',
-      'Description=T3 Code bridge for World of Warcraft',
+      'Description=Amp bridge for World of Warcraft',
       'After=graphical-session.target',
       '',
       '[Service]',
@@ -158,8 +158,8 @@ const systemd = {
 };
 
 const launchd = {
-  name: 't3code-wow',
-  file: path.join(os.homedir(), 'Library/LaunchAgents/t3code-wow.plist'),
+  name: 'amp-wow',
+  file: path.join(os.homedir(), 'Library/LaunchAgents/amp-wow.plist'),
   kind: 'launch agent',
   target: () => `gui/${process.getuid()}`,
   install() {
@@ -204,7 +204,7 @@ const RUNNING_FILE = path.join(STATE_DIR, 'running.json');
 
 const SERVICES = {
   darwin: () => launchd,
-  win32: () => logonTask({ file: path.join(CONFIG_DIR, 't3code-wow.task.xml'), command: [...bridgeCommand().slice(0, 2), 'supervise'], runningFile: RUNNING_FILE }),
+  win32: () => logonTask({ file: path.join(CONFIG_DIR, 'amp-wow.task.xml'), command: [...bridgeCommand().slice(0, 2), 'supervise'], runningFile: RUNNING_FILE }),
 };
 const service = (SERVICES[process.platform] || (() => systemd))();
 
@@ -248,21 +248,21 @@ async function cmdInstall(args) {
   writeConfig(next);
 
   if (!findT3Cli()) {
-    console.log(C.r('✗ The `t3` command was not found. Open T3 Code once (it installs `t3`), then run `t3code-wow install` again.'));
+    console.log(C.r('✗ The `t3` command was not found. Open Amp once (it installs `t3`), then run `amp-wow install` again.'));
     process.exitCode = 1;
     return;
   }
   const token = readToken();
   const claims = token && tokenClaims(token);
   if (!claims || (claims.exp && claims.exp < Date.now() + 86400000)) {
-    process.stdout.write('… Creating a T3 Code session for the bridge (this takes a few seconds)\r');
+    process.stdout.write('… Creating an Amp session for the bridge (this takes a few seconds)\r');
     await mintToken();
   }
-  console.log(`${C.g('✓')} T3 Code session ready ${C.d('(scoped to reading and running threads; revoke with `t3 auth session list`)')}`);
+  console.log(`${C.g('✓')} Amp session ready ${C.d('(scoped to reading and running threads; revoke with `t3 auth session list`)')}`);
 
   if (!args['no-service']) {
     if (!service.install()) {
-      console.log(C.r(`✗ The bridge's ${service.kind} didn't start (the error is above). Fix that, then run \`t3code-wow install\` again.`));
+      console.log(C.r(`✗ The bridge's ${service.kind} didn't start (the error is above). Fix that, then run \`amp-wow install\` again.`));
       process.exitCode = 1;
       return;
     }
@@ -331,20 +331,20 @@ async function firstLaunch({ restart, running, game, waiting, since }) {
       const enc = readStatus()?.addon?.encrypted;
       console.log(`${C.g('✓')} Connected: the game and the bridge are talking${enc ? ' over an encrypted link' : ''}.`);
     } else if (!skipped) {
-      console.log(C.y('The game hasn\'t checked in yet. Once you\'re in, `t3code-wow status` shows whether it connected.'));
+      console.log(C.y('The game hasn\'t checked in yet. Once you\'re in, `amp-wow status` shows whether it connected.'));
     }
   }
   console.log(`
 ${C.b('In game')}
-  /t3                       open or close T3 Code (or click the T3 button on the minimap)
+  /amp                       open or close Amp (or click the Amp button on the minimap)
   both triggers + Back      open it from a controller
-  /t3 selftest              check the link step by step if something seems off
+  /amp selftest              check the link step by step if something seems off
 
 ${C.b('From here')}
-  t3code-wow env add <host>   show threads from another machine (T3 Connect)
-  t3code-wow status           what the bridge sees
+  amp-wow env add <host>   show threads from another machine (Amp Connect)
+  amp-wow status           what the bridge sees
   rerun the install command   update
-  t3code-wow uninstall        remove everything`);
+  amp-wow uninstall        remove everything`);
 }
 
 function cmdSync(args) {
@@ -385,7 +385,7 @@ function cmdStatus(args) {
   try {
     st = JSON.parse(fs.readFileSync(path.join(STATE_DIR, 'status.json'), 'utf8'));
   } catch {
-    console.log(C.r('The bridge has not run yet.'), 'Start it with `t3code-wow install` or `t3code-wow run`.');
+    console.log(C.r('The bridge has not run yet.'), 'Start it with `amp-wow install` or `amp-wow run`.');
     process.exitCode = 1;
     return;
   }
@@ -394,14 +394,14 @@ function cmdStatus(args) {
   const alive = age < 10000;
   const ok = (b) => (b ? C.g('●') : C.r('●'));
   console.log(`${ok(alive)} Bridge ${st.version} ${alive ? `running (pid ${st.pid})` : `not running (last seen ${ago(age)})`}`);
-  console.log(`${ok(st.t3.state === 'connected')} T3 Code: ${st.t3.state}${st.t3.error ? ` — ${st.t3.error}` : ''} ${C.d(`(${st.t3.threads} threads, ${st.t3.origin || '?'})`)}`);
+  console.log(`${ok(st.t3.state === 'connected')} Amp: ${st.t3.state}${st.t3.error ? ` — ${st.t3.error}` : ''} ${C.d(`(${st.t3.threads} threads, ${st.t3.origin || '?'})`)}`);
   console.log(`${ok(!!st.wow)} WoW: ${st.wow ? `running (pid ${st.wow.pid})` : 'not running'}`);
   console.log(`${ok(st.capture.state === 'ok' || st.capture.state === 'idle')} Screen link: ${st.capture.state} via ${st.capture.backend} ${C.d(`(${st.capture.decoded} frames read, ${st.capture.rejected} rejected)`)}${st.capture.lastError ? `\n    ${C.y(st.capture.lastError)}` : ''}`);
   if (st.addon) {
     console.log(`${ok(true)} Addon ${st.addon.version}: last heard ${ago(Date.now() - st.addon.lastSeen)}; window ${st.addon.flags.includes('o') ? 'open' : 'closed'}`);
     console.log(`${ok(st.addon.encrypted)} Link ${st.addon.encrypted ? 'encrypted' : 'not encrypted yet (waiting for the addon to load its keys)'}${st.rejected?.forged ? C.d(` · ${st.rejected.forged} unauthenticated frames ignored`) : ''}`);
   } else {
-    console.log(`${ok(false)} Addon: not heard from yet ${C.d('(log in, then /t3)')}`);
+    console.log(`${ok(false)} Addon: not heard from yet ${C.d('(log in, then /amp)')}`);
   }
   const left = st.slots.remaining == null ? `not known until the addon is heard (${st.slots.total} in all)` : `${st.slots.remaining}/${st.slots.total}`;
   console.log(`  Live updates left this session: ${left} ${C.d(`· ${st.publishes} updates sent · update bell #${st.signals.next}`)}`);
@@ -420,7 +420,7 @@ async function cmdProbe() {
   console.log(`backend: ${cap.resolveBackend()}; WoW pid: ${proc?.pid ?? 'not running'}`);
   const res = await cap.grab(proc?.pid);
   if (res.status !== 'ok') return console.log(`capture: ${res.status}`);
-  const out = path.join(os.tmpdir(), 't3code-wow-probe.ppm');
+  const out = path.join(os.tmpdir(), 'amp-wow-probe.ppm');
   const img = res.image;
   fs.writeFileSync(out, Buffer.concat([Buffer.from(`P6\n${img.width} ${img.height}\n255\n`), Buffer.from(img.data)]));
   let png = out;
@@ -430,7 +430,7 @@ async function cmdProbe() {
   } catch {}
   const dec = decodeImage(img, null, { searchY: res.searchY });
   console.log(`captured ${img.width}x${img.height} -> ${png}`);
-  if (!dec) console.log('no strip visible (open the T3 window in game, or send something)');
+  if (!dec) console.log('no strip visible (open the Amp window in game, or send something)');
   else if (dec.error) console.log(`strip found but unreadable: ${dec.error} (cell ${dec.geo.cell}px at ${dec.geo.ox},${dec.geo.oy})`);
   else console.log(`strip decoded: seq ${dec.seq}, ${dec.payload.length} bytes, cell ${dec.geo.cell}px at ${dec.geo.ox},${dec.geo.oy}`);
 }
@@ -460,10 +460,10 @@ function shimIsOurs() {
 async function cmdUninstall(args) {
   const cfg = readConfig();
   if (!args.yes) {
-    console.log('This removes T3 Code for World of Warcraft: the addon and its update folders, its settings in the game,');
-    console.log('the bridge service, the bridge\'s T3 Code sessions (on every machine it was added to) and its files.');
+    console.log('This removes Amp for World of Warcraft: the addon and its update folders, its settings in the game,');
+    console.log('the bridge service, the bridge\'s Amp sessions (on every machine it was added to) and its files.');
     if (!(await ask('Remove it? [y/N] '))) {
-      console.log(process.stdin.isTTY ? 'Nothing removed.' : 'Nothing removed. Run `t3code-wow uninstall --yes` to remove without asking.');
+      console.log(process.stdin.isTTY ? 'Nothing removed.' : 'Nothing removed. Run `amp-wow uninstall --yes` to remove without asking.');
       return;
     }
   }
@@ -514,8 +514,8 @@ async function cmdUninstall(args) {
       const [file, argv, options] = t3Command(t3, ['auth', 'session', 'revoke', claims.sid]);
       revoked = spawnSync(file, argv, { encoding: 'utf8', timeout: 60000, ...options }).status === 0;
     } catch {}
-    if (revoked) done('Revoked the bridge\'s T3 Code session');
-    else warn(`Couldn't revoke the bridge's T3 Code session; remove it with \`t3 auth session list\` (${claims.sid}).`);
+    if (revoked) done('Revoked the bridge\'s Amp session');
+    else warn(`Couldn't revoke the bridge's Amp session; remove it with \`t3 auth session list\` (${claims.sid}).`);
   }
   for (const e of cfg.environments || []) {
     const tok = readTokenData(e.id);
@@ -537,9 +537,9 @@ async function cmdUninstall(args) {
   } catch {}
   if (WIN && shimIsOurs()) fs.rmSync(BIN_SHIM, { force: true });
   fs.rmSync(DATA_DIR, { recursive: true, force: true });
-  done('Removed the t3code-wow command and its files');
+  done('Removed the amp-wow command and its files');
 
-  if (await findWowProcess(flavorOf(wowDir))) console.log(`\nWorld of Warcraft is running: ${C.b('/reload')} or restart it to finish unloading T3 Code.`);
+  if (await findWowProcess(flavorOf(wowDir))) console.log(`\nWorld of Warcraft is running: ${C.b('/reload')} or restart it to finish unloading Amp.`);
 }
 
 async function cmdEnv(args) {
@@ -562,19 +562,19 @@ async function cmdEnv(args) {
       }
       console.log(`${C.b(e.label)} ${state} ${C.d(`· ssh ${e.ssh || '-'} · token ${tok?.expiresAt ? `until ${tok.expiresAt.slice(0, 10)}` : 'missing'}`)}`);
     }
-    if (!cfg.environments.length) console.log(C.d('No other machines yet. Add one with: t3code-wow env add <tailscale or ssh host> [--url https://...]'));
+    if (!cfg.environments.length) console.log(C.d('No other machines yet. Add one with: amp-wow env add <tailscale or ssh host> [--url https://...]'));
     return;
   }
   if (sub === 'add') {
     const host = args._[2];
-    if (!host) throw new Error('usage: t3code-wow env add <host> [--url https://...] [--ssh <ssh host>]');
+    if (!host) throw new Error('usage: amp-wow env add <host> [--url https://...] [--ssh <ssh host>]');
     const ssh = args.ssh ? String(args.ssh) : host;
     const urls = [];
     for (const u of [].concat(args.url || [])) urls.push(String(u).replace(/\/?$/, '/'));
     const discover = !urls.length && !/^https?:/.test(host);
     if (discover) urls.push(...(await discoverTailscale(host)));
     if (!urls.length && /^https?:/.test(host)) urls.push(host);
-    if (!urls.length) throw new Error(`couldn't find ${host} on Tailscale; pass --url with its T3 Code address (Settings > Connections on that machine)`);
+    if (!urls.length) throw new Error(`couldn't find ${host} on Tailscale; pass --url with its Amp address (Settings > Connections on that machine)`);
     let ident;
     const good = [];
     const errors = [];
@@ -592,15 +592,15 @@ async function cmdEnv(args) {
       }
     }
     if (!ident || !discover) for (const error of errors) console.log(C.y(error));
-    if (!ident) throw new Error(`no T3 Code server answered at ${urls.join(', ')}`);
-    if (ident.orchestrationProtocolVersion !== 2) throw new Error(`${ident.label} runs an incompatible T3 Code (protocol ${ident.orchestrationProtocolVersion}); update it`);
-    const local = JSON.parse(await (await fetch(new URL('/.well-known/t3/environment', JSON.parse(fs.readFileSync(path.join(process.env.T3CODE_HOME || path.join(os.homedir(), '.t3'), 'userdata', 'server-runtime.json'), 'utf8')).origin))).text());
+    if (!ident) throw new Error(`no Amp server answered at ${urls.join(', ')}`);
+    if (ident.orchestrationProtocolVersion !== 2) throw new Error(`${ident.label} runs an incompatible Amp (protocol ${ident.orchestrationProtocolVersion}); update it`);
+    const local = JSON.parse(await (await fetch(new URL('/.well-known/amp/environment', JSON.parse(fs.readFileSync(path.join(process.env.AMPCODE_HOME || path.join(os.homedir(), '.t3'), 'userdata', 'server-runtime.json'), 'utf8')).origin))).text());
     if (ident.environmentId === local.environmentId) throw new Error(`${host} is this computer`);
-    console.log(`${C.g('✓')} Found ${C.b(ident.label)} (${ident.platform?.machine || 'machine'}, T3 Code ${ident.serverVersion}) at ${good.join(', ')}`);
-    process.stdout.write(`… Creating a T3 Code session on ${ident.label} over SSH (${ssh})\r`);
+    console.log(`${C.g('✓')} Found ${C.b(ident.label)} (${ident.platform?.machine || 'machine'}, Amp ${ident.serverVersion}) at ${good.join(', ')}`);
+    process.stdout.write(`… Creating an Amp session on ${ident.label} over SSH (${ssh})\r`);
     const tok = await mintRemote(ssh, `WoW bridge (${local.label || os.hostname()})`);
     saveToken(ident.environmentId, tok);
-    console.log(`${C.g('✓')} Session created on ${ident.label} ${C.d(`(revoke with t3code-wow env remove ${ident.label})`)}`);
+    console.log(`${C.g('✓')} Session created on ${ident.label} ${C.d(`(revoke with amp-wow env remove ${ident.label})`)}`);
     const existing = cfg.environments.find((e) => e.id === ident.environmentId);
     const used = new Set(cfg.environments.map((e) => e.code));
     let code = existing?.code;
@@ -615,7 +615,7 @@ async function cmdEnv(args) {
   if (sub === 'remove') {
     const name = args._[2];
     const e = cfg.environments.find((x) => x.label === name || x.id === name || x.ssh === name);
-    if (!e) throw new Error(`no machine called ${name}; see t3code-wow env list`);
+    if (!e) throw new Error(`no machine called ${name}; see amp-wow env list`);
     const tok = readTokenData(e.id);
     if (tok?.sessionId && e.ssh) {
       try {
@@ -632,29 +632,29 @@ async function cmdEnv(args) {
     console.log(`${C.g('✓')} Removed ${e.label}`);
     return;
   }
-  throw new Error('usage: t3code-wow env [list|add <host>|remove <name>]');
+  throw new Error('usage: amp-wow env [list|add <host>|remove <name>]');
 }
 
 function help() {
-  console.log(`${C.b('t3code-wow')} ${VERSION} — T3 Code inside World of Warcraft: Forever or Classic Era
+  console.log(`${C.b('amp-wow')} ${VERSION} — Amp inside World of Warcraft: Forever or Classic Era
 
-  t3code-wow install [--wow DIR] [--slots N] [--no-service]
+  amp-wow install [--wow DIR] [--slots N] [--no-service]
                      Install the addon, its live-update slots and the bridge service
-  t3code-wow status [--log] [--json]
+  amp-wow status [--log] [--json]
                      Show what the bridge sees
-  t3code-wow sync        Re-copy the installed addon into the game (to update, rerun the install command)
-  t3code-wow run [--verbose]
+  amp-wow sync        Re-copy the installed addon into the game (to update, rerun the install command)
+  amp-wow run [--verbose]
                      Run the bridge in the foreground (the service runs this)
-  t3code-wow env [list]  Other T3 Code machines shown in game (T3 Connect / Tailscale)
-  t3code-wow env add <host> [--url https://...] [--ssh <ssh host>]
+  amp-wow env [list]  Other Amp machines shown in game (Amp Connect / Tailscale)
+  amp-wow env add <host> [--url https://...] [--ssh <ssh host>]
                      Show another machine's threads too (finds it on Tailscale,
                      creates its session over SSH)
-  t3code-wow env remove <name>
+  amp-wow env remove <name>
                      Stop showing a machine and revoke the bridge's session there
-  t3code-wow probe       Capture the corner of the game window and try to read the strip
-  t3code-wow uninstall [--yes]
+  amp-wow probe       Capture the corner of the game window and try to read the strip
+  amp-wow uninstall [--yes]
                      Remove the addon, its settings, the service, the bridge's
-                     T3 Code sessions and its files`);
+                     Amp sessions and its files`);
 }
 
 const args = parseArgs(process.argv.slice(2));

@@ -49,30 +49,30 @@ end
 
 
 local CHECKS = {
-	{ section = "tracker", key = "tracker", label = "Show T3 Code in the tracker area", title = "Show in the tracker area", desc = "Lists what's running, what needs you, and what just finished.", after = function() ns.Tracker:Refresh() end },
+	{ section = "tracker", key = "tracker", label = "Show Amp in the tracker area", title = "Show in the tracker area", desc = "Lists what's running, what needs you, and what just finished.", after = function() ns.Tracker:Refresh() end },
 	{ section = "tracker", key = "trackerAlways", label = "Keep its header when nothing is running", title = "Keep the header when idle", desc = "Leaves the section in place between threads.", after = function() ns.Tracker:Refresh() end },
 	{ section = "tracker", key = "trackerLocked", label = "Lock the tracker in place", title = "Lock the tracker in place", desc = "The section stays where you put it. Click its header to open the window.", after = function() ns.Tracker:Refresh() end },
 	{ section = "notices", key = "toasts", label = "Pop up a notice when a thread finishes or needs you", title = "Pop up a notice", desc = "When a thread finishes or needs you." },
 	{ section = "notices", key = "sounds", label = "Play a sound with notices", title = "Play a sound", desc = "A short sound along with the notice." },
 	{ section = "notices", key = "quietInstances", label = "Stay quiet in dungeons, raids and PvP", title = "Stay quiet in dungeons, raids and PvP", desc = "Notices and read-aloud wait until you're out. They always wait during combat.", tip = "Notices and read-aloud wait until you're out. They always wait during combat.", after = function() ns.Transport:Touch() end },
 	{ section = "voice", key = "autoRead", label = "Read finished replies aloud", title = "Read finished replies aloud", desc = "Speak the reply when a thread finishes.", after = function() ns.Transport:Touch() end },
-	{ section = "threads", key = "steerFollowUps", label = "Steer a working thread with follow-ups", title = "Steer a working thread", desc = "A message sent while a thread is working goes into its current run.", tip = "A message to a thread that's still working goes into its current run, as in T3 Code. Turn this off to queue it until the run finishes.", after = function() ns.Main:Refresh() end },
-	{ section = "threads", key = "newWorktree", label = "Start new threads in a worktree", title = "Start new threads in a worktree", desc = "Each new thread gets its own git branch and checkout, named after the task.", tip = "Each new thread gets its own git branch and checkout, so it can't collide with the project folder. T3 Code names the branch after the task." },
+	{ section = "threads", key = "steerFollowUps", label = "Steer a working thread with follow-ups", title = "Steer a working thread", desc = "A message sent while a thread is working goes into its current run.", tip = "A message to a thread that's still working goes into its current run, as in Amp. Turn this off to queue it until the run finishes.", after = function() ns.Main:Refresh() end },
+	{ section = "threads", key = "newWorktree", label = "Start new threads in a worktree", title = "Start new threads in a worktree", desc = "Each new thread gets its own git branch and checkout, named after the task.", tip = "Each new thread gets its own git branch and checkout, so it can't collide with the project folder. Amp names the branch after the task." },
 	{ section = "threads", key = "subagentRows", label = "List running subagents on their own", title = "List running subagents on their own", desc = "Turn this off to group running subagents under their parent.", tip = "A running subagent gets its own row in the thread list and tracker. Turn this off to group it under the thread that started it when both are listed. A subagent that needs your answer or approval is listed either way.", after = function() ns.ThreadList:Refresh(true); ns.Tracker:Refresh(); ns.MinimapButton:Refresh() end },
 	{ section = "voice", key = "dictateSend", label = "Send dictated messages right away", title = "Send dictated messages right away", desc = "A finished dictation is sent as soon as you stop talking." },
 	{ section = "threads", key = "quickReplies", label = "Show quick replies under finished threads", title = "Show quick replies", desc = "Suggested replies under a thread that just finished.", after = function() ns.Transcript:Refresh(true) end },
-	{ section = "window", key = "gameMenu", label = "Add T3 Code to the game menu", title = "Add T3 Code to the game menu", desc = "An entry beside the other menu buttons." },
+	{ section = "window", key = "gameMenu", label = "Add Amp to the game menu", title = "Add Amp to the game menu", desc = "An entry beside the other menu buttons." },
 	{ section = "window", key = "minimapButton", label = "Show the minimap button", title = "Show the minimap button", desc = "Drag the button to move it around the minimap.", after = function() ns.MinimapButton:Refresh() end },
 }
 
 local SECTIONS = {
 	{ id = "notices", label = "Notices", title = "Notices", blurb = "Popups, sounds, and when they stay quiet." },
-	{ id = "tracker", label = "Tracker", title = "Tracker", blurb = "The T3 Code section under your quests." },
+	{ id = "tracker", label = "Tracker", title = "Tracker", blurb = "The Amp section under your quests." },
 	{ id = "threads", label = "Threads", title = "Threads", blurb = "What a message does, where a new thread starts, and what the list shows." },
 	{ id = "voice", label = "Voice", title = "Voice", blurb = "Reading replies aloud, and dictation." },
 	{ id = "window", label = "Window", title = "Window", blurb = "Where the window shows up, and which design it uses." },
 	{ id = "modern", label = "Modern", title = "Modern", blurb = "Omarchy's themes, the accent, and transparency." },
-	{ id = "connection", label = "Connection", title = "Connection", blurb = "The link between the game and T3 Code." },
+	{ id = "connection", label = "Connection", title = "Connection", blurb = "The link between the game and Amp." },
 }
 
 local SECTION_BY = {}
@@ -167,7 +167,7 @@ function S:CreateClassic(page)
 		end,
 		autoRead = function(cb)
 			extras.testVoice = After(cb, "Test voice", 100, function()
-				ns.Speak("Hello from T3 Code. This is how replies will sound.", "", "test")
+				ns.Speak("Hello from Amp. This is how replies will sound.", "", "test")
 			end, "Test voice", "Reads a sample line in the voice chosen below.")
 		end,
 	}
@@ -251,14 +251,14 @@ end
 -- One setting row: a name, the line under it, a hairline, and the control on the right.
 local function Describe(row, title, desc, right, theme)
 	-- The kit's setting row: the name in the body face, the line under it a dim caption.
-	local name = row:CreateFontString(nil, "ARTWORK", "T3ModernBody")
+	local name = row:CreateFontString(nil, "ARTWORK", "AmpModernBody")
 	name:SetPoint("TOPLEFT", 12, -9)
 	name:SetPoint("RIGHT", right, "LEFT", -12, 0)
 	name:SetJustifyH("LEFT")
 	name:SetWordWrap(false)
 	name:SetText(title)
 	Theme.SetText(name, theme.text)
-	local about = row:CreateFontString(nil, "ARTWORK", "T3ModernCaption")
+	local about = row:CreateFontString(nil, "ARTWORK", "AmpModernCaption")
 	about:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2)
 	about:SetPoint("RIGHT", right, "LEFT", -12, 0)
 	about:SetJustifyH("LEFT")
@@ -300,7 +300,7 @@ function S:CreateModern(page)
 	UI.UseLineSearch(search)
 	-- The template's own hint sits under the flat well. Ours reads "Search settings".
 	if search.Instructions then search.Instructions:Hide() end
-	local hint = search:CreateFontString(nil, "OVERLAY", "T3ModernSmallFaint")
+	local hint = search:CreateFontString(nil, "OVERLAY", "AmpModernSmallFaint")
 	hint:SetPoint("LEFT", search.lineInset or 30, 0)
 	hint:SetText("Search settings")
 	Theme.SetText(hint, theme.faint)
@@ -334,7 +334,7 @@ function S:CreateModern(page)
 		b.Bar:Hide()
 		local hl = Theme.Solid(b, theme.hover, "HIGHLIGHT")
 		hl:SetAllPoints()
-		b.Text = b:CreateFontString(nil, "ARTWORK", "T3ModernBody")
+		b.Text = b:CreateFontString(nil, "ARTWORK", "AmpModernBody")
 		b.Text:SetPoint("LEFT", 12, 0)
 		b.Text:SetText(sec.label)
 		b:SetScript("OnClick", function()
@@ -358,10 +358,10 @@ function S:CreateModern(page)
 	body:SetPoint("BOTTOMRIGHT")
 
 	-- The kit's heading level: 16 bold, with a body-size dim line under it.
-	self.heading = UI.Text(body, "T3ModernHeading")
+	self.heading = UI.Text(body, "AmpModernHeading")
 	self.heading:SetPoint("TOPLEFT", 16, -12)
 	Theme.SetText(self.heading, theme.text)
-	self.subhead = UI.Text(body, "T3ModernBodyDim")
+	self.subhead = UI.Text(body, "AmpModernBodyDim")
 	self.subhead:SetPoint("TOPLEFT", self.heading, "BOTTOMLEFT", 0, -2)
 	self.subhead:SetPoint("RIGHT", body, "RIGHT", -16, 0)
 	self.subhead:SetWordWrap(false)
@@ -451,7 +451,7 @@ function S:CreateModern(page)
 
 	local hear = CreateFrame("Frame", nil, content)
 	local test = UI.Button(hear, "Test", 72, function()
-		ns.Speak("Hello from T3 Code. This is how replies will sound.", "", "test")
+		ns.Speak("Hello from Amp. This is how replies will sound.", "", "test")
 	end)
 	test:SetPoint("RIGHT", -8, 0)
 	Describe(hear, "Hear it", "Plays a short line in the voice you picked.", test, theme)
@@ -576,7 +576,7 @@ function S:Layout()
 		local on = q == "" and b.id == self.section
 		b.Wash:SetShown(on)
 		b.Bar:SetShown(on)
-		b.Text:SetFontObject(on and "T3ModernBodyBold" or "T3ModernBody")
+		b.Text:SetFontObject(on and "AmpModernBodyBold" or "AmpModernBody")
 		Theme.SetText(b.Text, on and theme.text or theme.muted)
 	end
 end
@@ -627,11 +627,11 @@ function S:Refresh()
 	local T = ns.Transport
 	local b = ns.Store.data.bridge or {}
 	local lines = {
-		"Bridge: " .. (b.version and ns.Color("green", "t3code-wow " .. b.version) or ns.Color("red", "not heard from")),
-		"T3 Code: " .. (b.t3 == "connected" and ns.Color("green", "connected" .. (b.server and (" (" .. b.server .. ")") or "")) or ns.Color("red", b.t3 or "unknown"))
+		"Bridge: " .. (b.version and ns.Color("green", "amp-wow " .. b.version) or ns.Color("red", "not heard from")),
+		"Amp: " .. (b.t3 == "connected" and ns.Color("green", "connected" .. (b.server and (" (" .. b.server .. ")") or "")) or ns.Color("red", b.t3 or "unknown"))
 			.. (b.t3err and ns.Color("grey", " — " .. b.t3err) or ""),
 		(function()
-			if not b.envs then return "Machines: this computer only " .. ns.Color("grey", "(add more with t3code-wow env add <host>)") end
+			if not b.envs then return "Machines: this computer only " .. ns.Color("grey", "(add more with amp-wow env add <host>)") end
 			local parts = {}
 			for _, e in ipairs(b.envs) do
 				local ok = e.state == "connected"
@@ -645,7 +645,7 @@ function S:Refresh()
 		"Speaking with: " .. ({ system = "desktop voice", game = "game voice", off = "nothing (off)" })[ns.SpeechEngine()],
 		"Controller shortcut: " .. (ns.Launcher.chordText and ns.Color("white", "hold " .. ns.Launcher.KeyText("PADLTRIGGER") .. " + " .. ns.Launcher.KeyText("PADRTRIGGER") .. ", press " .. ns.Launcher.KeyText("PADBACK")) or ns.Color("grey", "off (use the minimap button or the game menu)"))
 			.. ns.Color("grey", "  (also in the game menu)"),
-		"Errors: " .. ((ns.db.errors and #ns.db.errors > 0) and ns.Color("red", #ns.db.errors .. " recorded — /t3 errors") or ns.Color("green", "none")),
+		"Errors: " .. ((ns.db.errors and #ns.db.errors > 0) and ns.Color("red", #ns.db.errors .. " recorded — /amp errors") or ns.Color("green", "none")),
 		"Addon " .. ns.version .. ns.Color("grey", "  ·  session " .. (ns.db.session or "?")),
 	}
 	self.info:SetText(table.concat(lines, "\n"))
@@ -672,20 +672,20 @@ ns:On("Login", function()
 	local panel = CreateFrame("Frame")
 	local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", 16, -16)
-	title:SetText("T3 Code")
+	title:SetText("Amp")
 	local text = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 	text:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-	text:SetText("Watch and run your T3 Code agents from inside the game. Type /t3 to open the window.")
+	text:SetText("Watch and run your Amp agents from inside the game. Type /amp to open the window.")
 	local open = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
 	open:SetSize(200, 24)
 	open:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -16)
-	open:SetText("Open T3 Code settings")
+	open:SetText("Open Amp settings")
 	open:SetScript("OnClick", function()
 		if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
 		ns.Main:Open()
 		ns.Main:ShowPage("settings")
 	end)
-	local category = Settings.RegisterCanvasLayoutCategory(panel, "T3 Code")
+	local category = Settings.RegisterCanvasLayoutCategory(panel, "Amp")
 	Settings.RegisterAddOnCategory(category)
 	ns.settingsCategory = category
 end)

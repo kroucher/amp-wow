@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace T3CodeWow {
+namespace AmpCodeWow {
   public static class StripWindow {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
@@ -33,13 +33,13 @@ namespace T3CodeWow {
     public static void Run() {
       // Per-monitor aware, so one cell is CELL physical pixels on a scaled display too.
       SetProcessDpiAwarenessContext(new IntPtr(-4));
-      string cells = Environment.GetEnvironmentVariable("T3WOW_STRIP_CELLS");
-      string[] at = Environment.GetEnvironmentVariable("T3WOW_STRIP_AT").Split(',');
+      string cells = Environment.GetEnvironmentVariable("AMPWOW_STRIP_CELLS");
+      string[] at = Environment.GetEnvironmentVariable("AMPWOW_STRIP_AT").Split(',');
       Brush[] colours = new Brush[8];
       for (int v = 0; v < 8; v++) colours[v] = new SolidBrush(Color.FromArgb((v & 4) != 0 ? 255 : 0, (v & 2) != 0 ? 255 : 0, (v & 1) != 0 ? 255 : 0));
 
       Quiet game = new Quiet();
-      game.Text = Environment.GetEnvironmentVariable("T3WOW_STRIP_TITLE");
+      game.Text = Environment.GetEnvironmentVariable("AMPWOW_STRIP_TITLE");
       game.FormBorderStyle = FormBorderStyle.FixedToolWindow;
       game.StartPosition = FormStartPosition.Manual;
       game.AutoScaleMode = AutoScaleMode.None;

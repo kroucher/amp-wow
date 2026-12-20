@@ -1,5 +1,5 @@
--- Suggestions above the message box, as in T3 Code's composer: "/" lists the provider's
--- slash commands and "$" its skills, filtered as you type. A pick is plain text. T3
+-- Suggestions above the message box, as in Amp's composer: "/" lists the provider's
+-- slash commands and "$" its skills, filtered as you type. A pick is plain text. Amp
 -- runs a skill named "$name" anywhere in the message; "/name" only at its start.
 
 local _, ns = ...
@@ -19,7 +19,7 @@ S.state = nil
 -- Text
 
 -- The "/" or "$" token the cursor sits in or right after: its trigger, first and
--- last byte, and what's typed between the trigger and the cursor. Like T3, a token
+-- last byte, and what's typed between the trigger and the cursor. Like Amp, a token
 -- starts the text or follows whitespace. Cursor positions are byte offsets.
 function S.TokenAt(text, cursor)
 	text = text or ""
@@ -36,7 +36,7 @@ function S.TokenAt(text, cursor)
 end
 
 -- Entries for one trigger whose name has the query, ignoring case: names that start
--- with it first, then names that contain it, each in T3's order.
+-- with it first, then names that contain it, each in Amp's order.
 function S.Filter(list, trigger, query)
 	query = (query or ""):lower()
 	local starts, contains = {}, {}

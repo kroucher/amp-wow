@@ -1,0 +1,37 @@
+## Interface: 16001, 11509
+## Title: Amp
+## Group: AmpCode
+## Notes: Watch and run your Amp agent threads from inside the game. Needs the amp-wow bridge running on this computer.
+## Author: Ryan Hughes
+## Version: 0.7.0
+## X-License: MIT
+## X-Website: https://github.com/kroucher/amp-wow
+## IconTexture: Interface\AddOns\AmpCode\Media\icon
+## SavedVariables: AmpCodeDB
+## AddonCompartmentFunc: AmpCode_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: AmpCode_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: AmpCode_OnAddonCompartmentLeave
+## OptionalDeps: Blizzard_ObjectiveTracker
+
+Core\Codec.lua
+Core\Crypto.lua
+Core\Init.lua
+Core\Transport.lua
+Core\Store.lua
+UI\Palettes.lua
+UI\Theme.lua
+UI\Templates.xml
+UI\Widgets.lua
+UI\MainFrame.lua
+UI\Suggest.lua
+UI\ThreadList.lua
+UI\Transcript.lua
+UI\Family.lua
+UI\Usage.lua
+UI\Settings.lua
+UI\Tracker.lua
+UI\Toasts.lua
+UI\Minimap.lua
+UI\AddonList.lua
+UI\Gamepad.lua
+Core\Slash.lua

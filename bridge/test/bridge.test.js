@@ -26,15 +26,15 @@ function hasLua() {
 const needsLua = { skip: process.platform === 'win32' && !hasLua() && 'lua5.1 is not installed' };
 
 function tempAddons(slots = 8) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-addons-'));
-  fs.mkdirSync(path.join(dir, 'T3Code'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-addons-'));
+  fs.mkdirSync(path.join(dir, 'AmpCode'));
   new SlotBank(dir, { slots }).install();
   return dir;
 }
 
 function fakeBridge(slots = 8, config = {}) {
   const dir = tempAddons(slots);
-  const b = new Bridge({ addonsDir: dir, config: { slots, ...config }, log: () => {}, stateDir: fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-state-')) });
+  const b = new Bridge({ addonsDir: dir, config: { slots, ...config }, log: () => {}, stateDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-state-')) });
   b.proc = { pid: 1, startTicks: 1 };
   currentKeys = b.stripKeys;
   b.persist = { processKey: '1:1', sigCounter: 1, raised: [], handled: {}, slotGuess: 1, gen: 0 };
@@ -51,22 +51,22 @@ function fakeBridge(slots = 8, config = {}) {
 }
 
 function loadSlot(dir, i) {
-  const file = path.join(dir, `T3Code_S${String(i).padStart(3, '0')}`, 'Inbox.lua');
-  const out = execFileSync('lua5.1', ['-e', `dofile(${JSON.stringify(file)}) print(T3Code_Inbox and T3Code_Inbox.gen or "nil", T3Code_Inbox and T3Code_Inbox.nextSig or "nil", T3Code_Inbox and T3Code_Inbox.threads and T3Code_Inbox.threads[1] and T3Code_Inbox.threads[1].title or "")`]);
+  const file = path.join(dir, `AmpCode_S${String(i).padStart(3, '0')}`, 'Inbox.lua');
+  const out = execFileSync('lua5.1', ['-e', `dofile(${JSON.stringify(file)}) print(AmpCode_Inbox and AmpCode_Inbox.gen or "nil", AmpCode_Inbox and AmpCode_Inbox.nextSig or "nil", AmpCode_Inbox and AmpCode_Inbox.threads and AmpCode_Inbox.threads[1] and AmpCode_Inbox.threads[1].title or "")`]);
   const [gen, nextSig, title] = out.toString().trim().split('\t');
   return { gen: Number(gen), nextSig: Number(nextSig), title };
 }
 
 // One value out of a slot's snapshot, read by the same Lua the game runs.
 function slotValue(dir, i, expr) {
-  const file = path.join(dir, `T3Code_S${String(i).padStart(3, '0')}`, 'Inbox.lua');
-  const out = execFileSync('lua5.1', ['-e', `dofile(${JSON.stringify(file)}) local t = T3Code_Inbox io.write(tostring(${expr}))`]);
+  const file = path.join(dir, `AmpCode_S${String(i).padStart(3, '0')}`, 'Inbox.lua');
+  const out = execFileSync('lua5.1', ['-e', `dofile(${JSON.stringify(file)}) local t = AmpCode_Inbox io.write(tostring(${expr}))`]);
   return out.toString();
 }
 
 // Size of the bell file that signal k rings (0 if empty or not created yet).
 function rung(dir, k) {
-  const file = path.join(dir, 'T3Code', 'Signals', String(3991 + ((k - 1) % 8)).padStart(5, '0') + '.wav');
+  const file = path.join(dir, 'AmpCode', 'Signals', String(3991 + ((k - 1) % 8)).padStart(5, '0') + '.wav');
   try {
     return fs.statSync(file).size;
   } catch {
@@ -91,7 +91,7 @@ test('unencrypted frames: the hello is answered, commands are never run', async 
   assert.equal(calls.length, 0);
   assert.ok(b.client && !b.client.encrypted, 'hello accepted');
   b.publishNow('test');
-  const lua = fs.readFileSync(path.join(dir, 'T3Code_S001', 'Inbox.lua'), 'latin1');
+  const lua = fs.readFileSync(path.join(dir, 'AmpCode_S001', 'Inbox.lua'), 'latin1');
   assert.match(lua, new RegExp(`key="${b.stripKeys.hex}"`), 'snapshot carries the keys');
   // A forged "encrypted" frame (wrong keys) is dropped entirely.
   const other = { ...frame(2, [['H', 1, 'sess', 'ui1', 2, 1, 0, 'o', '', '0.1.0'], ['C', 2, 'send', 't1', 'forged']]) };
@@ -125,7 +125,7 @@ test('parseFrame reads the hashes of the parts the addon holds: projects, transc
   assert.equal(older.hello.hashes.fam, '', 'an addon without the family reports none');
 });
 
-test('a notification or task result T3 Code queued for the agent is left out of the transcript', () => {
+test('a notification or task result Amp queued for the agent is left out of the transcript', () => {
   const { b } = fakeBridge();
   b.client = { session: 'sess', ui: 'ui1', ackedSeq: -1, flags: 'o', view: 't1', hashes: {} };
   const at = '2026-11-01T00:00:00Z';
@@ -139,7 +139,7 @@ test('a notification or task result T3 Code queued for the agent is left out of 
         { id: 'm4', role: 'user', text: 'and then the tests', createdBy: 'user', creationSource: 'web', createdAt: at },
         // A watched pull request changing, queued the same way.
         { id: 'm5', role: 'user', text: 'PR #7 checks passed', createdBy: 'agent', creationSource: 'server', notification: { kind: 'pull_request' }, createdAt: at },
-        // T3 Code shows a message it sent to resume a run ("Sent by T3 Code"), so the game does too.
+        // Amp shows a message it sent to resume a run ("Sent by Amp"), so the game does too.
         { id: 'm6', role: 'user', text: 'Continue where you left off.', createdBy: 'agent', creationSource: 'server', createdAt: at },
       ],
       turnItems: [],
@@ -245,7 +245,7 @@ test('commands run once, in order, and results are published', async () => {
   assert.deepEqual(calls.map((c) => c[0]), ['send', 'new']);
   assert.equal(calls[0][2], 'hello');
   b.publishNow();
-  const lua = fs.readFileSync(path.join(dir, 'T3Code_S001', 'Inbox.lua'), 'latin1');
+  const lua = fs.readFileSync(path.join(dir, 'AmpCode_S001', 'Inbox.lua'), 'latin1');
   assert.match(lua, /results=\{\{id=1,ok=true,msg="Sent"\},\{id=2,ok=true,open="new-thread"\}/);
   assert.match(lua, /ack=\{ui="ui1",seq=2\}/);
   b.stop();
@@ -258,7 +258,7 @@ test('a picked model rides along with new, and model switches a thread', async (
   await new Promise((r) => setTimeout(r, 20));
   const news = calls.filter((c) => c[0] === 'new');
   assert.deepEqual(news.find((c) => c[2] === 'go')[4], { model: { instanceId: 'codex', model: 'gpt-x' } });
-  assert.deepEqual(news.find((c) => c[2] === 'auto')[4], {}, 'no pick: T3 picks as before');
+  assert.deepEqual(news.find((c) => c[2] === 'auto')[4], {}, 'no pick: Amp picks as before');
   assert.deepEqual(news.find((c) => c[2] === 'hard')[4], { effort: 'high' }, 'only a level picked: on the default model');
   assert.deepEqual(news.find((c) => c[2] === 'branch it')[4], { model: { instanceId: 'codex', model: 'gpt-x' }, effort: 'high', worktree: true }, 'the worktree flag rides along');
   assert.deepEqual(news.find((c) => c[2] === 'plain')[4], {}, 'without the flag, no worktree');
@@ -303,7 +303,7 @@ test('the message box suggests the slash commands, then the skills the player ca
       { name: 'compact', description: 'Summarize the conversation' },
       { name: 'review', description: 'Review | the diff' },
       { name: 'not a name', description: 'spaces' },
-      { name: 'usage-limits', description: 'Opens a panel in T3 Code' },
+      { name: 'usage-limits', description: 'Opens a panel in Amp' },
     ],
     skills: [
       { name: 'review', description: 'Also a slash command' },
@@ -513,8 +513,8 @@ test('bells rotate: ringing k empties the bell four behind it', () => {
   for (const k of [9, 10, 11, 12]) assert.ok(rung(dir, k) > 0, `bell ${k}`);
   for (const k of [13, 14, 15, 16]) assert.equal(rung(dir, k), 0, `bell ${k} (same files as 5..8)`);
   bank.prepareBells();
-  assert.ok(fs.statSync(path.join(dir, 'T3Code', 'Signals', '03999.wav')).size > 174762, 'self-test control is long');
-  assert.equal(fs.statSync(path.join(dir, 'T3Code', 'Signals', '04000.wav')).size, 0);
+  assert.ok(fs.statSync(path.join(dir, 'AmpCode', 'Signals', '03999.wav')).size > 174762, 'self-test control is long');
+  assert.equal(fs.statSync(path.join(dir, 'AmpCode', 'Signals', '04000.wav')).size, 0);
   bank.resetSignals();
   for (let k = 1; k <= 8; k++) assert.equal(rung(dir, k), 0);
 });
@@ -570,7 +570,7 @@ test('emptying the bells for a new client reports that all are empty, also when 
   bank.raise(1);
   assert.equal(bank.resetSignals(), true);
   assert.equal(rung(dir, 1), 0);
-  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-addons-'));
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-addons-'));
   assert.equal(new SlotBank(bare).resetSignals(), true, 'a broken install does not keep a new client waiting');
 });
 
@@ -741,7 +741,7 @@ test('activity labels and pending questions', () => {
 
 test('lua serializer escapes strings and keeps utf-8', needsLua, () => {
   const s = luaValue({ a: 'x"y\\z\n\u0001', b: ['é', 1.5, true], 'not ident': 1, end: 2 });
-  const file = path.join(os.tmpdir(), `t3wow-ser-${process.pid}.lua`);
+  const file = path.join(os.tmpdir(), `ampwow-ser-${process.pid}.lua`);
   fs.writeFileSync(file, Buffer.from(`local t = ${s}; io.write(t.a, "|", t.b[1], "|", t["not ident"], "|", t["end"])`, 'latin1'));
   const out = execFileSync('lua5.1', [file]);
   fs.rmSync(file);
@@ -820,7 +820,7 @@ test('read-aloud waits while the player is in combat', () => {
 test('the snapshot says whether the desktop voice is reading, and the last speech command the bridge acted on', async (t) => {
   const { b } = fakeBridge();
   delete b.voice.speak;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-voice-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-voice-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'slow.cjs'), "process.stdin.resume().on('end', () => setTimeout(() => {}, 300));");
   b.voice.ttsCommand = `"${process.execPath}" "${path.join(dir, 'slow.cjs')}"`;
@@ -1035,7 +1035,7 @@ test('a locked file backs the publish off instead of retrying in a loop', () => 
 
 test('usage comes from the Omarchy records the Agents panel keeps', async () => {
   const { OmarchyUsage, mergeUsage } = await import('../src/usage.js');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 't3wow-usage-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ampwow-usage-'));
   let changes = 0;
   const u = new OmarchyUsage({ dir, updater: 'definitely-not-a-command', onChange: () => changes++ });
   fs.writeFileSync(path.join(dir, 'claude.json'), JSON.stringify({ tierLabel: 'Max 20x', limits: [{ label: 'Weekly', percent: 0.18, resetsAt: '2026-11-12T00:00:00Z' }], todayPrompts: 3, todayTotalTokens: 2.5e6 }));
@@ -1051,16 +1051,16 @@ test('usage comes from the Omarchy records the Agents panel keeps', async () => 
 
 test('slot manifests are identical and keep the live data out of addon-manager fingerprints', () => {
   const dir = tempAddons(3);
-  const read = (i, f) => fs.readFileSync(path.join(dir, `T3Code_S00${i}`, f), 'utf8');
-  assert.equal(read(1, 'T3Code_S001.toc'), read(3, 'T3Code_S003.toc'));
-  assert.doesNotMatch(read(1, 'T3Code_S001.toc'), /Dependencies|Inbox\.lua/);
+  const read = (i, f) => fs.readFileSync(path.join(dir, `AmpCode_S00${i}`, f), 'utf8');
+  assert.equal(read(1, 'AmpCode_S001.toc'), read(3, 'AmpCode_S003.toc'));
+  assert.doesNotMatch(read(1, 'AmpCode_S001.toc'), /Dependencies|Inbox\.lua/);
   // WowUp/CurseForge follow only self-closing <Script file="..."/> includes.
   const xml = read(1, 'Slot.xml');
   assert.match(xml, /<Script file="Inbox\.lua"><\/Script>/);
   assert.doesNotMatch(xml, /<(?:Include|Script)\s+file=["']((?:(?<!\.\.).)+)["']\s*\/>/is);
 });
 
-test('reopening a settled thread sends the reason T3 Code requires', async () => {
+test('reopening a settled thread sends the reason Amp requires', async () => {
   const { T3Client } = await import('../src/t3.js');
   const c = new T3Client({ tokenProvider: async () => 'x' });
   const sent = [];
@@ -1071,7 +1071,7 @@ test('reopening a settled thread sends the reason T3 Code requires', async () =>
   assert.equal(sent[0][1].reason, 'user');
 });
 
-test('schema errors from T3 Code read as a version mismatch', () => {
+test('schema errors from Amp read as a version mismatch', () => {
   assert.match(friendlyError('Missing key\n  at ["reason"]'), /didn't accept that request \(it wants "reason"\)/);
   assert.equal(friendlyError('nothing is running in that thread'), 'nothing is running in that thread');
 });
@@ -1091,11 +1091,11 @@ test('a thread waiting on a watched PR or another thread is waiting, not open', 
   assert.equal(threadStatus(t), 'waiting');
   assert.equal(waitingOn(t), 'Watching pull request #1');
   assert.equal(threadStatus({ ...t, pendingBackgroundTasks: [{ ...watch, awaited: false }] }), 'open');
-  assert.equal(threadStatus({ ...t, status: 'running', activityRunStatus: 'running' }), 'working', 'while its run goes on a thread is Working, as in T3 Code');
+  assert.equal(threadStatus({ ...t, status: 'running', activityRunStatus: 'running' }), 'working', 'while its run goes on a thread is Working, as in Amp');
   assert.equal(threadStatus({ ...t, pendingRuntimeRequest: { kind: 'approval' } }), 'input', 'needing the player wins');
 });
 
-test('a running thread blocked on another thread is waiting, as in T3 Code', async () => {
+test('a running thread blocked on another thread is waiting, as in Amp', async () => {
   const { threadStatus, waitingOn } = await import('../src/t3.js');
   const t = { status: 'running', activityRunStatus: 'running', blockedOnThreadWait: true };
   assert.equal(threadStatus(t), 'waiting');
@@ -1104,9 +1104,9 @@ test('a running thread blocked on another thread is waiting, as in T3 Code', asy
   assert.equal(threadStatus({ status: 'completed', blockedOnThreadWait: true }), 'open', 'the flag counts only during a run');
 });
 
-test('a thread waiting on its subagent or a background task is waiting, as in T3 Code', async () => {
+test('a thread waiting on its subagent or a background task is waiting, as in Amp', async () => {
   const { threadStatus, waitingOn } = await import('../src/t3.js');
-  // The shape T3 Code sends: subagent and background tasks carry no awaited flag.
+  // The shape Amp sends: subagent and background tasks carry no awaited flag.
   const subagent = { taskId: 'a1', description: 'Build bridge half', kind: 'subagent', providerInstanceId: 'claudeAgent' };
   const t = { status: 'completed', pendingBackgroundTasks: [subagent] };
   assert.equal(threadStatus(t), 'waiting');
@@ -1150,12 +1150,12 @@ test('a subagent thread waiting on its own subagent stays listed', () => {
   assert.equal(b.buildSnapshot().threads.find((x) => x.id === 'kid')?.s, 'waiting');
 });
 
-test('a thread whose child threads still run is waiting on them, as in T3 Code', () => {
+test('a thread whose child threads still run is waiting on them, as in Amp', () => {
   const { b } = fakeBridge();
   const said = [];
   b.announce = (t, status) => said.push(status);
   const now = new Date().toISOString();
-  // T3 Code lists no pending task on the parent for a delegated child thread.
+  // Amp lists no pending task on the parent for a delegated child thread.
   const lead = { id: 'lead', title: 'Lead', projectId: 'p1', status: 'completed', latestRunCompletedAt: '2026-01-01T00:05:00Z', updatedAt: now };
   const kid = { id: 'kid', title: 'Kid', projectId: 'p1', status: 'running', activityRunStatus: 'running', lineage: { parentThreadId: 'lead' }, updatedAt: now };
   b.t3.threads.set('lead', lead);
@@ -1275,7 +1275,7 @@ test('a task another machine delegated here is listed and counted like a subagen
   const _from = { key: 'e2~p', kind: 'sent' };
   const busy = { id: 'busy-task', title: 'Busy', projectId: 'p1', status: 'running', activityRunStatus: 'running', delegatedFrom, _from, updatedAt: now };
   const idle = { id: 'idle-task', title: 'Idle', projectId: 'p1', status: 'completed', delegatedFrom, _from, updatedAt: now };
-  // As in T3 Code, one from a machine the bridge doesn't know has nothing to sit under.
+  // As in Amp, one from a machine the bridge doesn't know has nothing to sit under.
   const stray = { ...idle, id: 'stray-task', _from: { key: null, kind: 'sent' } };
   // A thread an agent launched for the player stores delegatedFrom: null and is its own thread.
   const handoff = { id: 'handoff', title: 'Handoff', projectId: 'p1', status: 'completed', delegatedFrom: null, updatedAt: now };
@@ -1312,7 +1312,7 @@ function lineage(parent, relationship = 'subagent') {
   return { parentThreadId: parent, relationshipToParent: parent ? relationship : null, rootThreadId: parent || 'lead' };
 }
 
-// A lead thread with an idle and a busy subagent, delivered as T3 Code's shell.
+// A lead thread with an idle and a busy subagent, delivered as Amp's shell.
 function family(b) {
   const now = new Date().toISOString();
   const shell = (threads) => b.t3.local.client.onShell({ kind: 'snapshot', snapshot: { threads } });
@@ -1367,10 +1367,10 @@ test('the open thread’s family: its children, its parent, and its own header w
   b.stop();
 });
 
-test('a subagent the provider started takes its status from its parent, where T3 Code keeps it', async () => {
+test('a subagent the provider started takes its status from its parent, where Amp keeps it', async () => {
   const { b } = fakeBridge();
   const now = new Date().toISOString();
-  // The shape T3 Code sends for Claude's own subagents: the subagent's thread stays idle
+  // The shape Amp sends for Claude's own subagents: the subagent's thread stays idle
   // while it runs, and the parent's projection lists it with its real status.
   b.t3.local.client.onShell({ kind: 'snapshot', snapshot: { threads: [
     { id: 'lead', title: 'Lead', projectId: 'p1', status: 'running', activityRunStatus: 'running', createdAt: at(0), updatedAt: now, lineage: lineage(null) },
@@ -1450,7 +1450,7 @@ test('the family part keeps its hash through replies and a child’s tool calls,
 test('the family part is left out of later slots while the addon holds it, never out of slots 1-3', () => {
   const { b, dir } = fakeBridge();
   const { update } = family(b);
-  const slot = (i) => fs.readFileSync(path.join(dir, `T3Code_S${String(i).padStart(3, '0')}`, 'Inbox.lua'), 'latin1');
+  const slot = (i) => fs.readFileSync(path.join(dir, `AmpCode_S${String(i).padStart(3, '0')}`, 'Inbox.lua'), 'latin1');
   const hello = (seq, x = {}) => b.onFrame(frame(seq, [['H', 1, 'sess', 'ui1', 4, 1, b.lastGen, 'o', 'idle', '0.1.0', '8', '', x.l || '', x.p || '', x.v || '', x.f || '']]));
   hello(1);
   const first = b.buildSnapshot();

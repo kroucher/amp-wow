@@ -1,28 +1,28 @@
 {
-  "name": "t3code-wow",
+  "name": "amp-wow",
   "version": "0.7.0",
-  "description": "Bridge between the T3 Code addon for World of Warcraft: Forever and a running T3 Code server. Early release, experimental.",
-  "homepage": "https://github.com/ryanrhughes/t3code-wow",
+  "description": "Bridge between the Amp addon for World of Warcraft: Forever and a running Amp server. Early release, experimental.",
+  "homepage": "https://github.com/kroucher/amp-wow",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ryanrhughes/t3code-wow.git",
+    "url": "git+https://github.com/kroucher/amp-wow.git",
     "directory": "bridge"
   },
   "bugs": {
-    "url": "https://github.com/ryanrhughes/t3code-wow/issues"
+    "url": "https://github.com/kroucher/amp-wow/issues"
   },
   "author": "Ryan Hughes",
   "type": "module",
   "private": true,
   "bin": {
-    "t3code-wow": "bin/t3code-wow.js"
+    "amp-wow": "bin/amp-wow.js"
   },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "start": "node bin/t3code-wow.js run"
+    "start": "node bin/amp-wow.js run"
   },
   "license": "MIT"
 }

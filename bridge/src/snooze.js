@@ -1,4 +1,4 @@
-// Snooze choices, worked out from T3 Code's own presets (Settings > Snooze), so the
+// Snooze choices, worked out from Amp's own presets (Settings > Snooze), so the
 // game offers the same times the app does.
 
 export const DEFAULT_SNOOZE_PRESETS = [

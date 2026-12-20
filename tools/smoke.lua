@@ -6,23 +6,23 @@ local Stub = dofile("tools/wowstub.lua")
 Stub.slotData.default = snapshot
 
 local function check(cond, msg)
-	if not cond then for _, e in ipairs(T3Code and T3Code.errors or {}) do print("RECORDED ERROR: " .. e.msg) end error("CHECK FAILED: " .. msg, 2) end
+	if not cond then for _, e in ipairs(AmpCode and AmpCode.errors or {}) do print("RECORDED ERROR: " .. e.msg) end error("CHECK FAILED: " .. msg, 2) end
 	print("ok - " .. msg)
 end
 
 -- Load files in TOC order.
 local ns = {}
-for line in io.lines(addonDir .. "/T3Code.toc") do
+for line in io.lines(addonDir .. "/AmpCode.toc") do
 	line = line:gsub("\r", "")
 	if line ~= "" and not line:match("^#") and line:match("%.lua$") then
 		local path = addonDir .. "/" .. line:gsub("\\", "/")
 		local chunk = assert(loadfile(path))
-		chunk("T3Code", ns)
+		chunk("AmpCode", ns)
 	end
 end
-check(T3Code == ns, "namespace exported")
+check(AmpCode == ns, "namespace exported")
 
-Stub.Fire("ADDON_LOADED", "T3Code")
+Stub.Fire("ADDON_LOADED", "AmpCode")
 check(ns.db and ns.db.session and #ns.db.session == 8, "saved variables initialised")
 Stub.Fire("PLAYER_LOGIN")
 check(ns.Transport.slotCount == 600, "found 600 slots by binary search")
@@ -30,7 +30,7 @@ check(ns.Store.applied == 1, "bootstrap slot applied")
 check(#ns.Store.data.threads > 0, "threads loaded: " .. #ns.Store.data.threads)
 check(ns.Transport.stripShown, "hello strip shown")
 check(ns.Transport:Encrypted(), "link keys loaded from the bootstrap slot")
-check(T3Code_Inbox == nil, "slot global cleared after loading")
+check(AmpCode_Inbox == nil, "slot global cleared after loading")
 do
 	local drawn = WOWSTUB.StripCells()
 	-- Header byte 3 (version) spans cells 6..8: bits 16..23 of the frame.
@@ -54,8 +54,8 @@ local sig = ns.db.sigNext
 -- Patch the snapshot's ack to this UI session.
 local chunk = assert(loadfile(snapshot))
 chunk()
-local data = T3Code_Inbox
-T3Code_Inbox = nil
+local data = AmpCode_Inbox
+AmpCode_Inbox = nil
 data.ack = { ui = ns.ui, seq = ns.Transport.stripSeq }
 -- The harness edits the snapshot in place, so its hashes (x) would no longer describe
 -- what it carries. Without them every snapshot counts as complete, as an older bridge's
@@ -166,7 +166,7 @@ do
 	if v and v.id == ns.viewId then
 		local last = 0
 		for _, m in ipairs(v.msgs or {}) do last = math.max(last, m.at or 0) end
-		-- T3 Code renumbers its bounded window, so the new message can have a lower number.
+		-- Amp renumbers its bounded window, so the new message can have a lower number.
 		table.insert(v.msgs, { r = "u", t = "|cffa8c7fa  reformatted|r", at = last + 1, n = 1 })
 		ns.Transcript:Refresh(true)
 		check(ns.Transcript.echo[ns.viewId] == nil, "local echo dropped once the sent message arrives, reformatted")
@@ -222,7 +222,7 @@ do
 	data.gen = data.gen + 1
 	check(hdr.Model:IsShown(), "the list comes back")
 end
-check(ns.Main:ChosenNewModel() == nil and ns.Main:NewThreadModel() ~= nil, "no pick yet: the picker shows T3's default but sends none")
+check(ns.Main:ChosenNewModel() == nil and ns.Main:NewThreadModel() ~= nil, "no pick yet: the picker shows Amp's default but sends none")
 -- Pick the last model that has reasoning levels (any model when none has).
 local pick
 for _, o in ipairs(Choices(hdr.Model)) do
@@ -267,7 +267,7 @@ if other then
 	local oi, os_ = ns.Store.SplitModelKey(other.value)
 	check(ns.Transport:Payload():find("\031model\031" .. ns.viewId .. "\031" .. oi .. "\031" .. os_, 1, true) ~= nil, "switching a thread's model sends model")
 	check(hdr.Model.value == other.value, "the picker shows the new model straight away")
-	ns.Transport:Apply({ gen = data.gen + 3, results = { { id = ns.Main.pendingModel.cmd, ok = false, msg = "Codex is switched off in T3 Code. Pick another model." } }, threads = data.threads, projects = data.projects, bridge = data.bridge, usage = data.usage, ack = { ui = ns.ui, seq = ns.Transport.stripSeq } })
+	ns.Transport:Apply({ gen = data.gen + 3, results = { { id = ns.Main.pendingModel.cmd, ok = false, msg = "Codex is switched off in Amp. Pick another model." } }, threads = data.threads, projects = data.projects, bridge = data.bridge, usage = data.usage, ack = { ui = ns.ui, seq = ns.Transport.stripSeq } })
 	check(ns.Main.pendingModel == nil and hdr.Model.value == cur, "a refused switch puts the picker back")
 end
 do
@@ -981,7 +981,7 @@ do
 	Store.listKey, Store.projectsKey, Store.viewKey, Store.familyKey = saved[1], saved[2], saved[3], saved[4]
 end
 
--- A subagent its provider started takes no messages (T3 Code refuses them): the window
+-- A subagent its provider started takes no messages (Amp refuses them): the window
 -- says so and sends nothing.
 do
 	local savedFam, savedMode, wasShown = ns.Store.data.fam, ns.Main.mode, ns.Main.frame:IsShown()
@@ -1164,21 +1164,21 @@ check(ns.Launcher.chord == "PADLTRIGGER-PADRTRIGGER-PADBACK", "controller shortc
 check(next(Stub.overrides) == nil, "no key bindings overridden (Forever's controller mode ignores them)")
 GameMenuFrame:InitButtons()
 local entry
-for _, b in ipairs(GameMenuFrame.buttons) do if b.text == "T3 Code" then entry = b end end
+for _, b in ipairs(GameMenuFrame.buttons) do if b.text == "Amp" then entry = b end end
 check(entry and entry.layoutIndex == 4.5, "game menu entry sits above Log Out")
 _G.HideUIPanel = function() end
 entry.cb()
 check(f._shown, "game menu entry opens the window")
-T3Code_Binding("toggle")
+AmpCode_Binding("toggle")
 check(not f._shown, "shortcut toggles it closed")
 check(#(ns.db.errors or {}) == 0, "no errors recorded")
 
 -- Slash command
-SlashCmdList.T3CODE("status")
+SlashCmdList.AMPCODE("status")
 check(#Stub.printed > 0, "status printed: " .. Stub.printed[#Stub.printed])
 
 -- Self-test: the long control plays, the empty one doesn't -> bells usable
-Stub.validSounds = { ["Interface\\AddOns\\T3Code\\Signals\\03999.wav"] = true }
+Stub.validSounds = { ["Interface\\AddOns\\AmpCode\\Signals\\03999.wav"] = true }
 ns.Transport.signals = "untested"
 ns.Transport.testing = nil
 ns.Transport:SelfTest()
@@ -1191,11 +1191,11 @@ ns.Transport.signals = "ok"
 
 -- A bell rung a couple of numbers ahead is still heard; bells map onto 8 rotating
 -- files. Only a fresh snapshot moves the bell position (to the bridge's nextSig).
-local function BellPath(k) return string.format("Interface\\AddOns\\T3Code\\Signals\\%05d.wav", 3991 + (k - 1) % 8) end
+local function BellPath(k) return string.format("Interface\\AddOns\\AmpCode\\Signals\\%05d.wav", 3991 + (k - 1) % 8) end
 local freshFile = os.tmpname()
 do
 	local fh = assert(io.open(freshFile, "w"))
-	fh:write(string.format("dofile(%q) T3Code_Inbox.gen = 9e15 T3Code_Inbox.nextSig = 503\n", snapshot))
+	fh:write(string.format("dofile(%q) AmpCode_Inbox.gen = 9e15 AmpCode_Inbox.nextSig = 503\n", snapshot))
 	fh:close()
 end
 ns.Transport.exhausted = nil
@@ -1237,7 +1237,7 @@ do
 	Stub.Tick(0.2)
 	check(waited > 30 and Stub.loadCount == loads0 + spent + 1, "the player sending something tries again at once")
 	Stub.slotData[ns.Transport.slotCursor] = freshFile
-	T3Code_Inbox = nil
+	AmpCode_Inbox = nil
 	ns.db.gen = 0
 	Stub.now = Stub.now + 4
 	Stub.Tick(0.6)
@@ -1261,7 +1261,7 @@ do
 	local function recovered(sounds)
 		local loads0 = Stub.loadCount
 		Stub.slotData[ns.Transport.slotCursor] = freshFile
-		T3Code_Inbox = nil
+		AmpCode_Inbox = nil
 		ns.db.gen = 0
 		Stub.validSounds = sounds
 		local t0 = Stub.now
@@ -1288,7 +1288,7 @@ Stub.now = Stub.now + 5
 ns.Transport:HideStrip() -- (as if the bridge acknowledged it; isolates the bell check)
 ns.Transport.lastLoadAt = Stub.now
 ns.Transport.bellProbe = nil
-Stub.validSounds = { [BellPath(503)] = true, ["Interface\\AddOns\\T3Code\\Signals\\04000.wav"] = true }
+Stub.validSounds = { [BellPath(503)] = true, ["Interface\\AddOns\\AmpCode\\Signals\\04000.wav"] = true }
 local loads2 = Stub.loadCount
 for _ = 1, 12 do Stub.Tick(0.2) end
 check(Stub.loadCount == loads2, "no slot loaded while the client is too slow to tell bells apart")
@@ -1316,7 +1316,7 @@ do
 	check(ns.windowOpen == wasOpen, "holding the triggers alone does nothing (LT + RT action bars stay the game's)")
 	WOWSTUB.padHeld.PADBACK = true
 	frame()
-	check(ns.windowOpen ~= wasOpen, "triggers + Back toggles T3 Code")
+	check(ns.windowOpen ~= wasOpen, "triggers + Back toggles Amp")
 	frame()
 	frame()
 	check(ns.windowOpen ~= wasOpen, "holding Back doesn't toggle it again")
@@ -1425,12 +1425,12 @@ do
 	Stub.now = Stub.now + 6
 	check(ns.Transport:BridgeState() ~= "unheard" and ns.Main:StatusLine():find("can't hear", 1, true) == nil, "unanswered with no update since, the bridge may have stopped, so the strip isn't blamed")
 	UpdateWithoutAnswer()
-	check(ns.Transport:BridgeState() == "unheard" and ns.Main:StatusLine():find("can't hear the game", 1, true) ~= nil, "an update that arrives without the answer: the status line says T3 Code can't hear the game")
+	check(ns.Transport:BridgeState() == "unheard" and ns.Main:StatusLine():find("can't hear the game", 1, true) ~= nil, "an update that arrives without the answer: the status line says Amp can't hear the game")
 	ns.Transport:Acknowledge(ns.Transport.stripSeq)
 	check(ns.Transport:BridgeState() == "connected" and ns.Main:StatusLine():find("can't hear", 1, true) == nil, "an answer clears it")
 end
 
--- With T3 Code offline, that is what the player needs to know: an unanswered strip
+-- With Amp offline, that is what the player needs to know: an unanswered strip
 -- doesn't replace it, in the window or in the tracker.
 do
 	local bridge, thread = ns.Store.data.bridge, ns.Store.data.threads[1]
@@ -1444,8 +1444,8 @@ do
 	for _, line in ipairs(ns.Tracker.frame.Lines) do
 		if line:IsShown() and not line.thread and (line.Title:GetText() or ""):find("Connection lost", 1, true) then lost = true end
 	end
-	check(ns.Transport:BridgeState() == "t3offline" and lost and ns.Main:StatusLine():find("T3 Code is offline", 1, true) ~= nil,
-		"with T3 Code offline, an unanswered strip leaves the tracker's Connection lost and the status line as they were")
+	check(ns.Transport:BridgeState() == "t3offline" and lost and ns.Main:StatusLine():find("Amp is offline", 1, true) ~= nil,
+		"with Amp offline, an unanswered strip leaves the tracker's Connection lost and the status line as they were")
 	ns.Transport:Acknowledge(ns.Transport.stripSeq)
 	bridge.t3, thread.s, ns.db.settings.tracker = t3, status, tracker
 	ns.Tracker:Refresh()
@@ -1476,7 +1476,7 @@ do
 	mb._scripts.OnEnter(mb)
 	ns.Tracker:Refresh()
 	check(ns.Store.GROUP_OF.waiting == "working", "waiting threads are listed under Working")
-	check(ns.Store.GROUP_OF.input == "open" and ns.Store.GROUP_OF.plan == "open", "threads that need you are listed under Open, as in T3 Code")
+	check(ns.Store.GROUP_OF.input == "open" and ns.Store.GROUP_OF.plan == "open", "threads that need you are listed under Open, as in Amp")
 	ns.Store.data.threads[2] = { id = "i1", title = "Input", s = "input", l = "Needs your approval", p = "p" }
 	ns.MinimapButton:Refresh()
 	check(mb.Badge:IsShown(), "a thread that needs the player badges the minimap button")
@@ -1529,7 +1529,7 @@ do
 	check(ns.Theme.Markup("|cffffd100Plan|r and |cffff4040no|r, |cFF9D9D9Dquiet|r |cff123456own|r") == "|c" .. mk.gold .. "Plan|r and |c" .. mk.red .. "no|r, |c" .. mk.grey .. "quiet|r |cff123456own|r", "a message's game colors become the theme's, and other colors stay")
 	local printed = #Stub.printed
 	ns.Print("still gold")
-	check(Stub.printed[printed + 1]:find("|cffffd100T3 Code|r", 1, true) ~= nil, "chat keeps the game's gold while the window uses the accent")
+	check(Stub.printed[printed + 1]:find("|cffffd100Amp|r", 1, true) ~= nil, "chat keeps the game's gold while the window uses the accent")
 	check(f:IsShown(), "the window stays open across the switch")
 	check(ns.Main.page == page, "the open page survives the switch")
 	check(ns.Main.composer:GetInputText() == "a draft survives the switch", "the draft survives the switch")
@@ -1578,14 +1578,14 @@ do
 	end
 	local gameFonts = {}
 	for _, fr in ipairs(Stub.frames) do
-		if fr._kind == "FontString" and under(fr, f) and fr._fontObject and not tostring(fr._fontObject):find("^T3Modern") then
+		if fr._kind == "FontString" and under(fr, f) and fr._fontObject and not tostring(fr._fontObject):find("^AmpModern") then
 			table.insert(gameFonts, tostring(fr._fontObject))
 		end
 	end
 	local kitCount = 0
-	for _, fr in ipairs(Stub.frames) do if fr._kind == "FontString" and under(fr, f) and tostring(fr._fontObject):find("^T3Modern") then kitCount = kitCount + 1 end end
+	for _, fr in ipairs(Stub.frames) do if fr._kind == "FontString" and under(fr, f) and tostring(fr._fontObject):find("^AmpModern") then kitCount = kitCount + 1 end end
 	check(kitCount > 50 and #gameFonts == 0, "every text in the modern window uses the kit's fonts: " .. table.concat(gameFonts, ", "))
-	check(f.ModernTitle._fontObject == "T3ModernTitle" and _G.T3ModernTitle and _G.T3ModernTitle._font[2] == 14 and rgba(_G.T3ModernTitle._textColor, text), "the title uses the kit's title font, in the foreground")
+	check(f.ModernTitle._fontObject == "AmpModernTitle" and _G.AmpModernTitle and _G.AmpModernTitle._font[2] == 14 and rgba(_G.AmpModernTitle._textColor, text), "the title uses the kit's title font, in the foreground")
 	check(f.ModernBand._color[1] == ground[1] and f.ModernBand._color[4] == f.ModernBg._color[4], "the title is the same navy")
 	local titleAt = f.Subtitle._points and f.Subtitle._points[1]
 	local statusAt = f.Status._points and f.Status._points[1]
@@ -1609,7 +1609,7 @@ do
 		return true
 	end
 	check(tabsMarked(page), "the open page's side tab carries the accent")
-	check(painted(f.Bar.Send, theme.hover) and painted(f.Bar.Send, accent) and rgba(labelOf(f.Bar.Send)._textColor, accent) and labelOf(f.Bar.Send)._fontObject == "T3ModernBodyBold", "Send is the kit's default button: a light wash, an accent border and a bold accent label")
+	check(painted(f.Bar.Send, theme.hover) and painted(f.Bar.Send, accent) and rgba(labelOf(f.Bar.Send)._textColor, accent) and labelOf(f.Bar.Send)._fontObject == "AmpModernBodyBold", "Send is the kit's default button: a light wash, an accent border and a bold accent label")
 	check(painted(f.Bar.Refresh, theme.panelAlt) and not painted(f.Bar.Refresh, accent), "the other buttons stay on the flat dark fill")
 	check(f.Bar.Stop.Icon._texture:find("icons\\x", 1, true) and f.Bar.Stop.Background._color[4] == 0, "toolbar icons are line strokes on the ground")
 	check(painted(f.Pages.threads.Right.ComposerInset, panel) and not painted(ns.Transcript.inset, panel), "the message box is a panel and the conversation sits on the window ground")
@@ -1719,7 +1719,7 @@ do
 		check(selected and selected.AccentBar and selected.AccentBar._shown == true
 			and selected.AccentBar._color[1] == accent[1], "the selected thread carries the accent bar")
 		check(selected.Selected._atlas == nil and selected.Selected._color[1] == ns.Theme.MODERN.selected[1], "selection is a flat wash, not the game's art")
-		check(rgba(selected.Title._textColor, accent) and selected.Title._fontObject == "T3ModernBodyBold", "the selected thread's name is bold, in the accent")
+		check(rgba(selected.Title._textColor, accent) and selected.Title._fontObject == "AmpModernBodyBold", "the selected thread's name is bold, in the accent")
 	end
 	-- Menus, suggestions, the conversation and the list. The tracker is holding a
 	-- stand-in thread; these read the real ones, then the stand-in goes back.
@@ -1781,7 +1781,7 @@ do
 	check(note and note.Icon._texture:find("icons\\arrow-right", 1, true) and rgba(note.Text._textColor, text), "a note uses a line icon and the title color")
 	check(yes and rgba(yes.Bullet._color, accent) and yes.Bullet._w == 10, "a chosen answer is a gold square")
 	check(no and rgba(no.Bullet._color, theme.controlBorder) and no.Bullet._w == 10 and rgba(labelOf(no)._textColor, muted), "an unchosen answer is a square in the control's border color, in the dim text")
-	check(submit and rgba(labelOf(submit)._textColor, text) and labelOf(submit)._fontObject == "T3ModernBodyBold", "a primary answer is bold in the foreground")
+	check(submit and rgba(labelOf(submit)._textColor, text) and labelOf(submit)._fontObject == "AmpModernBodyBold", "a primary answer is bold in the foreground")
 	ns.Transcript.answers.qModern = savedAnswer
 	ns.Store.data.view = savedView
 	ns.Transcript:Refresh(true)
@@ -1936,7 +1936,7 @@ do
 	check(ns.Main.frame ~= beforePalette and ns.db.settings.palette == second.id and ns.Theme.MARKUP.white == "ff" .. second.foreground:sub(2)
 		and rgba(ns.Theme.MODERN.windowBg, { tonumber(second.background:sub(2, 3), 16) / 255, tonumber(second.background:sub(4, 5), 16) / 255, tonumber(second.background:sub(6, 7), 16) / 255, 0.94 }), "picking another theme repaints the window in it")
 	check(ns.Settings.palette.Text:GetText() == second.label, "the theme dropdown names the new theme")
-	local liveTitle = _G.T3ModernBody._textColor
+	local liveTitle = _G.AmpModernBody._textColor
 	check(rgba(liveTitle, ns.Theme.MODERN.text), "the kit's fonts take the new theme's foreground")
 	-- Priest white on the White theme is too faint: the theme's accent stands in, and says so.
 	UnitClass = function() return "Priest", "PRIEST" end
@@ -1952,18 +1952,18 @@ do
 	UnitClass = nil
 	ns.db.settings.palette = "tokyo-night"
 	ns.Main:ApplyTheme()
-	check(_G.T3ModernBody._font[1]:find("JetBrainsMono-Regular.ttf", 1, true) and _G.T3ModernTitle._font[1]:find("JetBrainsMono-Bold.ttf", 1, true) and ns.Theme.fontOk, "the kit's fonts are JetBrains Mono, bold for titles")
+	check(_G.AmpModernBody._font[1]:find("JetBrainsMono-Regular.ttf", 1, true) and _G.AmpModernTitle._font[1]:find("JetBrainsMono-Bold.ttf", 1, true) and ns.Theme.fontOk, "the kit's fonts are JetBrains Mono, bold for titles")
 	-- A missing font file leaves the game's font, never no text.
 	local savedRegular, savedBold = ns.Theme.FONT_REGULAR, ns.Theme.FONT_BOLD
-	ns.Theme.FONT_REGULAR, ns.Theme.FONT_BOLD = "Interface\\AddOns\\T3Code\\Media\\fonts\\Gone.ttf", "Interface\\AddOns\\T3Code\\Media\\fonts\\Gone.ttf"
+	ns.Theme.FONT_REGULAR, ns.Theme.FONT_BOLD = "Interface\\AddOns\\AmpCode\\Media\\fonts\\Gone.ttf", "Interface\\AddOns\\AmpCode\\Media\\fonts\\Gone.ttf"
 	Stub.missingFonts = { [ns.Theme.FONT_REGULAR] = true }
-	local savedFile = _G.T3ModernBody._font[1]
+	local savedFile = _G.AmpModernBody._font[1]
 	ns.Theme.UpdateFonts()
-	check(not ns.Theme.fontOk and _G.T3ModernBody._font[1] ~= ns.Theme.FONT_REGULAR and _G.T3ModernBody._font[1] ~= nil and _G.T3ModernBody._font[2] == 12, "a font file that won't load falls back to the game's font")
+	check(not ns.Theme.fontOk and _G.AmpModernBody._font[1] ~= ns.Theme.FONT_REGULAR and _G.AmpModernBody._font[1] ~= nil and _G.AmpModernBody._font[2] == 12, "a font file that won't load falls back to the game's font")
 	Stub.missingFonts = nil
 	ns.Theme.FONT_REGULAR, ns.Theme.FONT_BOLD = savedRegular, savedBold
 	ns.Theme.UpdateFonts()
-	check(_G.T3ModernBody._font[1] == savedFile, "the fonts are put back")
+	check(_G.AmpModernBody._font[1] == savedFile, "the fonts are put back")
 	ns.Main:ShowPage(page)
 	ns.Settings.design:Step(-1)
 	local f3 = ns.Main.frame
@@ -1982,7 +1982,7 @@ do
 	end
 	local kitFonts = 0
 	for _, fr in ipairs(Stub.frames) do
-		if fr._kind == "FontString" and under(fr, f3) and tostring(fr._fontObject):find("^T3Modern") then kitFonts = kitFonts + 1 end
+		if fr._kind == "FontString" and under(fr, f3) and tostring(fr._fontObject):find("^AmpModern") then kitFonts = kitFonts + 1 end
 	end
 	check(kitFonts == 0, "the classic window uses only the game's fonts")
 	check(ns.Color("white", "a") == "|cffffffffa|r" and ns.Color("grey", "a") == "|cff9d9d9da|r" and ns.Theme.Markup("|cffff4040no|r") == "|cffff4040no|r", "classic text keeps the game's colors")
@@ -1992,7 +1992,7 @@ do
 	check(tf.Lines[1].Dot._shown ~= false, "the classic tracker dot is back")
 	local tl = tf.Lines[1]
 	check(tl.Title._font == nil and tl.Sub._font == nil and tl.Title._fontObject ~= nil and tl.Sub._fontObject ~= nil
-		and not tostring(tl.Title._fontObject):find("^T3Modern") and not tostring(tl.Sub._fontObject):find("^T3Modern")
+		and not tostring(tl.Title._fontObject):find("^AmpModern") and not tostring(tl.Sub._fontObject):find("^AmpModern")
 		and tl.Title._shadow and tl.Title._shadow[1] == 1 and tl.Sub._shadow and tl.Sub._shadow[1] == 1, "the classic tracker lines get their fonts and shadows back")
 	check(notice.Bar._shown == false and notice._backdrop and notice._backdrop.edgeFile ~= nil, "a notice goes back to the gold border")
 	check(rgba(notice.Title._textColor, { 1, 0.82, 0, 1 }), "a notice title goes back to the game's gold")
@@ -2079,7 +2079,7 @@ do
 	Stub.Fire("ADDON_LOADED", "Blizzard_AddOnList")
 
 	-- Laid out as AddonList_Update builds it: plain addons, a group with its children,
-	-- T3Code with the slots grouped under it, and one slot at the top level (the
+	-- AmpCode with the slots grouped under it, and one slot at the top level (the
 	-- client's fallback for a child whose group it can't find).
 	local SLOTS = 1200
 	local names = Stub.addonNames
@@ -2090,11 +2090,11 @@ do
 		names[21] = "DBM-Core"
 		local dbm = dp:Insert({ addonIndex = 21 })
 		for i = 22, 24 do names[i] = "DBM-Child" .. i dbm:Insert({ addonIndex = i }) end
-		names[25] = "T3Code"
+		names[25] = "AmpCode"
 		local t3 = dp:Insert({ addonIndex = 25 })
 		if withSlots then
-			for n = 1, SLOTS - 1 do names[25 + n] = ("T3Code_S%03d"):format(n) t3:Insert({ addonIndex = 25 + n }) end
-			names[25 + SLOTS] = ("T3Code_S%03d"):format(SLOTS)
+			for n = 1, SLOTS - 1 do names[25 + n] = ("AmpCode_S%03d"):format(n) t3:Insert({ addonIndex = 25 + n }) end
+			names[25 + SLOTS] = ("AmpCode_S%03d"):format(SLOTS)
 			dp:Insert({ addonIndex = 25 + SLOTS })
 		end
 		return dp
@@ -2103,7 +2103,7 @@ do
 		local all, slots = 0, 0
 		for _, node in dp:EnumerateEntireRange() do
 			all = all + 1
-			if names[node:GetData().addonIndex]:match("^T3Code_S%d+$") then slots = slots + 1 end
+			if names[node:GetData().addonIndex]:match("^AmpCode_S%d+$") then slots = slots + 1 end
 		end
 		return all, slots
 	end
