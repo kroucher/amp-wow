@@ -215,11 +215,44 @@ function approvalDetail(tool) {
   return `${tool.name}${shown && shown !== '{}' ? `: ${shown}` : ''}`;
 }
 
+const SUGGEST_OPEN = '<suggested-replies>';
+const SUGGEST_CLOSE = '</suggested-replies>';
+const MAX_SUGGESTIONS = 4;
+
+// Amp's agents end a reply with the replies the user is likely to send next, which the
+// Amp apps show as buttons:
+//   <suggested-replies>
+//   **Run the migration** on staging first
+//   </suggested-replies>
+// Returns the reply without that block, and its lines without the bold marks. Only a
+// block on its own line at the end counts; one still streaming in (not closed yet) is
+// cut too.
+export function splitSuggestions(text) {
+  const none = { text, replies: [] };
+  const at = text.lastIndexOf(SUGGEST_OPEN);
+  if (at < 0) return none;
+  const lineStart = text.lastIndexOf('\n', at) + 1;
+  if (text.slice(lineStart, at).trim()) return none;
+  let body = text.slice(at + SUGGEST_OPEN.length);
+  const close = body.indexOf(SUGGEST_CLOSE);
+  if (close >= 0) {
+    if (body.slice(close + SUGGEST_CLOSE.length).trim()) return none;
+    body = body.slice(0, close);
+  }
+  const replies = body
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\*\*/g, '').trim().slice(0, 200))
+    .filter(Boolean)
+    .slice(0, MAX_SUGGESTIONS);
+  return { text: text.slice(0, lineStart).trimEnd(), replies };
+}
+
 // A thread's transcript as the bridge uses it:
 //   messages  the user's and the agent's text, oldest first
 //   tools     the tool calls of the latest turn, with their status
 //   status    the status line the agent set in the latest turn (set_thread_status)
 //   pending   a question the agent asked or a tool call waiting for approval
+//   suggestions  the replies the agent's latest reply suggests (see splitSuggestions)
 //   turnStart, turnEnd  when the latest turn began and when its last reply came
 //   last      what the agent did last in the turn: 'thinking', 'text' or 'tool'
 export function transcriptFrom(rawMessages) {
@@ -229,7 +262,7 @@ export function transcriptFrom(rawMessages) {
     if (m.role !== 'user') continue;
     for (const b of m.blocks) if (b?.type === 'tool_result') results.set(b.toolUseID ?? b.tool_use_id ?? b.toolUseId, b);
   }
-  const out = { messages: [], tools: [], status: null, pending: null, turnStart: null, turnEnd: null, last: null, error: null };
+  const out = { messages: [], tools: [], status: null, pending: null, suggestions: [], turnStart: null, turnEnd: null, last: null, error: null };
   for (const m of msgs) {
     if (m.role === 'user') {
       const text = m.blocks.filter((b) => TEXT_TYPES.has(b?.type)).map((b) => b.text).join('\n\n');
@@ -237,6 +270,7 @@ export function transcriptFrom(rawMessages) {
       if (!text.trim() && !images) continue; // only tool results
       out.messages.push({ id: m.id, role: 'user', text: text || (images === 1 ? '[image]' : `[${images} images]`), createdAt: m.createdAt });
       out.tools = [];
+      out.suggestions = [];
       out.status = null;
       out.turnStart = m.createdAt;
       out.turnEnd = null;
@@ -258,7 +292,10 @@ export function transcriptFrom(rawMessages) {
         }
       }
       if (texts.length) {
-        out.messages.push({ id: m.id, role: 'assistant', text: texts.join('\n\n'), createdAt: m.createdAt, streaming: m.state === 'streaming' || undefined });
+        // The latest reply's suggested replies are the turn's; an earlier reply's no longer apply.
+        const { text, replies } = splitSuggestions(texts.join('\n\n'));
+        out.suggestions = replies;
+        if (text) out.messages.push({ id: m.id, role: 'assistant', text, createdAt: m.createdAt, streaming: m.state === 'streaming' || undefined });
       }
       out.turnEnd = m.createdAt || out.turnEnd;
       if (m.state === 'error') out.error = texts.at(-1) || 'The agent stopped on an error.';

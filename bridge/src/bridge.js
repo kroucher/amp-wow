@@ -858,6 +858,8 @@ export class Bridge {
           err: s === 'failed' ? escapeWow(String(tr.error || 'The turn stopped on an error. Amp may retry it on its own.').slice(0, 300)) : undefined,
           sum: sum ? escapeWow(sum) : undefined,
           shots: this.shots.get(viewId)?.length || undefined,
+          // The agent's suggested replies, which the game offers in place of its own.
+          sug: tr.suggestions?.length ? tr.suggestions.map((s) => ({ l: escapeWow(s), v: s })) : undefined,
         };
       } else {
         view = { id: viewId, loading: true };

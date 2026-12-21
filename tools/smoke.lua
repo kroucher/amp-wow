@@ -569,6 +569,30 @@ ns.Transport:Apply(data)
 ns.Main:Refresh()
 check(hdr.Model:IsShown(), "the model picker comes back for a bridge that can switch models")
 
+-- The agent's suggested replies take the place of the game's own quick replies.
+do
+	local function options()
+		local labels = {}
+		for _, r in ipairs(ns.Transcript.scrollBox._rows) do
+			if r.ed.kind == "option" then labels[#labels + 1] = r.ed.label end
+		end
+		return labels
+	end
+	check(options()[1] == "Carry on" and #options() == 4, "without suggestions, the game's own quick replies")
+	data.gen = data.gen + 1
+	data.view.sug = { { l = "Run the migration on staging first", v = "Run the migration on staging first" }, { l = "Pipe || it", v = "Pipe | it" } }
+	ns.Transport:Apply(data)
+	local labels = options()
+	check(#labels == 2 and labels[1] == "Run the migration on staging first" and labels[2] == "Pipe || it", "the agent's suggested replies replace them: " .. table.concat(labels, ", "))
+	for _, r in ipairs(ns.Transcript.scrollBox._rows) do
+		if r.ed.label == "Pipe || it" then r.ed.onClick() end
+	end
+	check(ns.Transport:Payload():find("\031send\031" .. ns.viewId .. "\031Pipe | it", 1, true) ~= nil, "a suggested reply sends its own text")
+	data.gen = data.gen + 1
+	data.view.sug = nil
+	ns.Transport:Apply(data)
+end
+
 -- Notices wait during combat
 _G.InCombatLockdown = function() return true end
 local t1 = ns.Store.data.threads[2]

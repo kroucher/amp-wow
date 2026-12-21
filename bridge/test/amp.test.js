@@ -54,6 +54,30 @@ test('a question the agent is waiting on, or a tool blocked on the user, is pend
   assert.equal(blocked.tools[0].status, 'blocked');
 });
 
+test('the suggested replies at the end of the latest reply come out of its text, without their bold marks', () => {
+  const block = '<suggested-replies>\n**Run the migration** on staging first\nYes, add the index too\n</suggested-replies>\n';
+  const tr = transcriptFrom([
+    user(0, 'go'),
+    said(1, [{ type: 'text', text: `Done.\n\n${block}` }]),
+  ]);
+  assert.equal(tr.messages.at(-1).text, 'Done.');
+  assert.deepEqual(tr.suggestions, ['Run the migration on staging first', 'Yes, add the index too']);
+
+  // A later reply in the turn without any replaces them; a new message clears them.
+  assert.deepEqual(transcriptFrom([user(0, 'go'), said(1, [{ type: 'text', text: `One.\n${block}` }]), said(2, [{ type: 'text', text: 'Two.' }])]).suggestions, []);
+  assert.deepEqual(transcriptFrom([user(0, 'go'), said(1, [{ type: 'text', text: `One.\n${block}` }]), user(2, 'next')]).suggestions, []);
+
+  // Only a block on its own line at the end counts.
+  const quoted = `Write \`<suggested-replies>\` at the end, like:\n${block}\nThat's all.`;
+  const kept = transcriptFrom([user(0, 'go'), said(1, [{ type: 'text', text: quoted }])]);
+  assert.equal(kept.messages.at(-1).text, quoted);
+  assert.deepEqual(kept.suggestions, []);
+
+  // A block still streaming in is cut from the text already.
+  const live = transcriptFrom([user(0, 'go'), said(1, [{ type: 'text', text: 'Done.\n\n<suggested-replies>\n**Run' }], 'streaming')]);
+  assert.equal(live.messages.at(-1).text, 'Done.');
+});
+
 test('a reply still streaming is marked, and a turn that stopped on an error says so', () => {
   const tr = transcriptFrom([user(0, 'go'), said(2, [{ type: 'text', text: 'Work' }], 'streaming')]);
   assert.equal(tr.messages.at(-1).streaming, true);
