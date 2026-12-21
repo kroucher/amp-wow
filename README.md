@@ -2,7 +2,8 @@
 
 Watch and run your [Amp](https://ampcode.com) agent threads without leaving the game. It's a native addon for World of Warcraft: Forever (and WoW Classic Era), built from Blizzard's own UI templates so it looks and plays like the rest of the interface, plus a small bridge that connects it to Amp.
 
-It's a fork of [t3code-wow](https://github.com/ryanrhughes/t3code-wow), which does the same for T3 Code. This version talks to Amp's External API instead.
+> [!NOTE]
+> **This is a fork of [t3code-wow](https://github.com/ryanrhughes/t3code-wow) by [Ryan Hughes](https://github.com/ryanrhughes).** Ryan created the project, and almost everything you see in game is his work and his contributors': the addon, the bridge, the screen link and everything else under [What this fork keeps](#what-this-fork-keeps-from-t3code-wow). This fork only swaps T3 Code for Amp. If you use T3 Code, use [the original](https://github.com/ryanrhughes/t3code-wow). See [Where this comes from](#where-this-comes-from) for the full credits.
 
 > [!WARNING]
 > **Early release, still experimental.** The game side was built for and tested on one setup: **Omarchy 4.5.0** and **World of Warcraft: Forever** (1.60.x) under Proton. **macOS** with the native client and **CachyOS** with KDE Plasma are less tested (see [macOS](#macos) and [CachyOS and KDE Plasma](#cachyos-and-kde-plasma)). **Windows** 10 and 11 are newer still (see [Windows](#windows)), and **WoW Classic Era** has been checked in game on one Mac only (see [Classic Era](#classic-era)). The Amp connection is new and hasn't been checked in game yet. Parts of Amp's API it uses are marked experimental, so an Amp update can break things until this catches up. Expect rough edges, and please [report them](https://github.com/kroucher/amp-wow/issues).
@@ -170,7 +171,36 @@ The bridge talks to [Amp's External API](https://ampcode.com/api/v2/openapi.json
 
 Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or pull request. Coding agents should start with [AGENTS.md](AGENTS.md).
 
-## Credits
+## Where this comes from
+
+[Ryan Hughes](https://github.com/ryanrhughes) created [t3code-wow](https://github.com/ryanrhughes/t3code-wow), "T3 Code for World of Warcraft", and released it on 8 November 2026. The idea, the design and nearly all of the engineering here are his and his contributors'. This fork was taken from t3code-wow's `main` at [`956f6d3`](https://github.com/ryanrhughes/t3code-wow/commit/956f6d3) on 21 December 2026. Its history keeps every upstream commit, so `git log` and `git blame` still show who wrote each line.
+
+If this is useful to you, the credit goes to t3code-wow first. Star it, report game-side bugs there when they also happen in the original, and send fixes that aren't specific to Amp upstream.
+
+### What this fork keeps from t3code-wow
+
+All of this is Ryan's and his contributors' work, carried over with only its names changed:
+
+- The addon: the window, the quest tracker section, notices, the minimap button and game-menu entry, settings, and both the classic and modern looks.
+- Full controller support, including the trigger chord that opens the window and the care taken not to break the game's action bars.
+- The link between game and desktop, which works within what addons are allowed to do: the encrypted pixel strip, the load-on-demand slots, the rotating bells and the pacing that makes a session's updates last.
+- Support for Omarchy, CachyOS with KDE Plasma, macOS, Windows and WoW Classic Era, with the installers and background services for each.
+- Read-aloud, dictation, screenshots, snooze presets and typed snooze times, thread families, and the status, self-test and report tools.
+- The headless WoW API stub and smoke test, the bridge's test suite, and the measurements of the game client in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### What this fork changes
+
+- The bridge talks to Amp's External API with a personal access token, and to the `amp` CLI for models, skills and usage, instead of to T3 Code. That's `bridge/src/amp.js`, the token handling in `auth.js`, the usage reader in `usage.js`, and their tests.
+- Controls that Amp's API can't drive yet (stop, approvals, changing a thread's model) are switched off with a note, and the worktree setting is gone.
+- The names (`AmpCode`, `/amp`, `amp-wow`), the icons (Amp's logo), and the docs.
+
+### t3code-wow's contributors
+
+Besides Ryan Hughes, these people contributed to t3code-wow before this fork was taken, most commits first: danielz1z, Zdravko Curic, Chriar, Di Wu, Dumitru Buzulan, Mattias Geniar, Mike Olson, fitzforge, James (krispy-bacon-bits), zdenkolini, John Cummings, Kamil Muza, Cristian Simionescu, DEVLlN, Tim Basten and titus. Their profiles are on [t3code-wow's contributors page](https://github.com/ryanrhughes/t3code-wow/graphs/contributors).
+
+### Earlier work t3code-wow built on
+
+These credits come from t3code-wow:
 
 - [wow-ai](https://github.com/chelinho139/wow-ai) and [wow-forever-codex](https://github.com/0xinuarashi/wow-forever-codex) measured how the Forever client loads files, plays sounds and handles the gamepad. The strip-and-slot approach builds on their work.
 - [Bellular](https://www.youtube.com/@BellularGaming) ([@BellularGaming](https://x.com/BellularGaming)) gave the idea of making this an in-game addon instead of a desktop overlay.
@@ -178,4 +208,4 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 
 ## License
 
-[MIT](LICENSE). This is a fan project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment. The Amp logo in the addon's icons is Amp's, taken from its app icon. Use it at your own discretion.
+[MIT](LICENSE). Copyright (c) 2026 Ryan Hughes. This fork keeps that copyright and license notice, as the MIT License requires. This fork is independent: Ryan Hughes and T3 Code haven't reviewed or endorsed it. This is a fan project, not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment. The Amp logo in the addon's icons is Amp's, taken from its app icon. Use it at your own discretion.
