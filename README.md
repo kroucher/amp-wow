@@ -175,7 +175,7 @@ Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before
 
 [Ryan Hughes](https://github.com/ryanrhughes) created [t3code-wow](https://github.com/ryanrhughes/t3code-wow), "T3 Code for World of Warcraft", and released it on 8 November 2026. The idea, the design and nearly all of the engineering here are his and his contributors'. This fork was taken from t3code-wow's `main` at [`956f6d3`](https://github.com/ryanrhughes/t3code-wow/commit/956f6d3) on 21 December 2026. Its history keeps every upstream commit, so `git log` and `git blame` still show who wrote each line.
 
-If this is useful to you, the credit goes to t3code-wow first. Star it, report game-side bugs there when they also happen in the original, and send fixes that aren't specific to Amp upstream.
+If this is useful to you, the credit goes to t3code-wow first. Problems with this fork belong here: [open an issue](https://github.com/kroucher/amp-wow/issues) and it will be triaged, or send a pull request. Contributors are welcome.
 
 ### What this fork keeps from t3code-wow
 
